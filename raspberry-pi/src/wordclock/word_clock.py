@@ -72,7 +72,7 @@ class WordClock:
 
         if minute < 5:
             self.highlight_word("OCLOCK", self.get_random_color())
-            all_highlighted_words = "OCLOCK"
+            all_highlighted_words += "OCLOCK"
         elif minute < 35:
             self.highlight_word("PAST", self.get_random_color())
             all_highlighted_words += "PAST"
