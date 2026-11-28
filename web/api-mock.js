@@ -1,38 +1,21 @@
 /*
- * Mock of the clock's JSON API. The real ESP32 and Raspberry Pi backends will
- * answer the same calls; app.js only talks to window.api.
- *
- *   GET  /api/info        -> device identity and capabilities
- *   GET  /api/status      -> wifi, time zone, brightness, uptime
- *   GET  /api/wifi/scan   -> visible networks
- *   POST /api/wifi        -> { ssid, password }
- *   POST /api/timezone    -> { name, posix }
- *   POST /api/brightness  -> { value }
- *   POST /api/test        -> { name: "leds" | "words" | "gif" | "resume" }
+ * Pretend clock for designing the page without hardware. Loaded by api.js when the page is
+ * opened from a file or with ?mock. Same calls and answers as the real API.
  */
 (function () {
+  "use strict";
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const bootedAt = Date.now() - (3 * 86400 + 4 * 3600 + 17 * 60) * 1000;
-
-  const state = {
-    platform: "esp32",
-    mode: "normal",
-    wifi: { ssid: "Kowalscy-5G", ip: "192.168.1.42", rssi: -58 },
-    timezone: { name: "Europe/Warsaw" },
-    brightness: 60,
-  };
+  const FIRMWARE_COLORS = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff", "#a52a2a"];
+  const pick = () => FIRMWARE_COLORS[Math.floor(Math.random() * FIRMWARE_COLORS.length)];
 
   const PLATFORMS = {
     esp32: {
-      label: "ESP32 DevKit v1",
-      hostname: "wordclock-3fa2",
-      apSsid: "WordClock-3FA2",
+      board: "ESP32 DevKit v1", hostname: "wordclock-3fa2", ap_ssid: "WordClock-3FA2",
       capabilities: ["wifi", "captive_portal", "timezone", "brightness", "tests", "reset_button"],
     },
     rpi: {
-      label: "Raspberry Pi Zero 2 W",
-      hostname: "wordclock-pi",
-      apSsid: "WordClock-Pi",
+      board: "Raspberry Pi Zero 2 W", hostname: "wordclock-pi", ap_ssid: "WordClock-Pi",
       capabilities: ["wifi", "captive_portal", "timezone", "brightness", "tests"],
     },
   };
@@ -45,52 +28,111 @@
     { ssid: "FreeCafe", rssi: -81, secure: false },
     { ssid: "DIRECT-HP-LaserJet", rssi: -86, secure: true },
   ];
+  const TEST_MS = { leds: 4400, words: 10500, gif: 4000 };
+
+  const state = {
+    platform: "esp32",
+    mode: "normal",
+    wifi: { ssid: "Kowalscy-5G", ip: "192.168.1.42", rssi: -58 },
+    wifiState: { state: "idle", ssid: null, ip: null },
+    timezone: { name: "Europe/Warsaw", posix: "CET-1CEST,M3.5.0,M10.5.0/3" },
+    brightness: 60,
+    scanDoneAt: 0,
+    face: { key: "", items: [] },
+    test: null,
+    testTimer: null,
+  };
+
+  // The real clock computes its own face; here we borrow the page's word rules (window.WC from app.js).
+  function face() {
+    const t = window.WC.clockIn(state.timezone.name);
+    const words = window.WC.wordsFor(t.h, t.m);
+    const key = words.join();
+    if (key !== state.face.key) state.face = { key, items: words.map((w) => ({ word: w, color: pick() })) };
+    return { time: `${String(t.h).padStart(2, "0")}:${String(t.m).padStart(2, "0")}`, items: state.face.items };
+  }
+
+  function fail(status, error, message) {
+    const e = new window.ApiError(status, error, message);
+    return Promise.reject(e);
+  }
 
   window.api = {
+    mock: true,
+    ready: Promise.resolve(),
     async info() {
       await wait(120);
-      const p = PLATFORMS[state.platform];
-      return { platform: state.platform, board: p.label, hostname: p.hostname, ap_ssid: p.apSsid, version: "1.4.0", capabilities: p.capabilities, mode: state.mode };
+      return { platform: state.platform, version: "1.0.0", mode: state.mode, ...PLATFORMS[state.platform] };
     },
     async status() {
       await wait(80);
+      const f = face();
       return {
         wifi: { ...state.wifi },
         timezone: { ...state.timezone },
         brightness: state.brightness,
         uptime: Math.floor((Date.now() - bootedAt) / 1000),
+        time: f.time,
+        face: f.items.map((i) => ({ ...i })),
+        test: state.test,
       };
     },
-    async scan() {
-      await wait(1600);
-      return NETWORKS.map((n) => ({ ...n, rssi: n.rssi + Math.round(Math.random() * 6 - 3) }));
+    async scan(refresh) {
+      await wait(60);
+      if (refresh || !state.scanDoneAt) state.scanDoneAt = Date.now() + 1600;
+      if (Date.now() < state.scanDoneAt) return { status: "scanning" };
+      return { status: "done", networks: NETWORKS.map((n) => ({ ...n, rssi: n.rssi + Math.round(Math.random() * 6 - 3) })) };
     },
-    async saveWifi({ ssid, password, secure }) {
-      await wait(1800);
-      if (secure && (!password || password.length < 8)) {
-        const e = new Error("wrong_password");
-        e.ssid = ssid;
-        throw e;
-      }
-      state.wifi = { ssid, ip: "192.168.1." + (20 + Math.floor(Math.random() * 200)), rssi: -55 };
-      return { ok: true, ip: state.wifi.ip };
+    async saveWifi({ ssid, password }) {
+      await wait(150);
+      if (!ssid) return fail(400, "bad_value", "Enter the network name.");
+      state.wifiState = { state: "connecting", ssid, ip: null };
+      const known = NETWORKS.find((n) => n.ssid === ssid);
+      const needsPw = known ? known.secure : !!password;
+      setTimeout(() => {
+        if (needsPw && ((password || "").length < 8 || password.includes("wrong"))) {
+          state.wifiState = { state: "failed", ssid, ip: null };
+          return;
+        }
+        const ip = "192.168.1." + (20 + Math.floor(Math.random() * 200));
+        state.wifi = { ssid, ip, rssi: -55 };
+        state.wifiState = { state: "connected", ssid, ip };
+      }, 1800);
+      return { ok: true };
     },
-    async saveTimezone({ name }) {
-      await wait(400);
-      state.timezone = { name };
+    async wifiState() {
+      await wait(60);
+      return { ...state.wifiState };
+    },
+    async saveTimezone({ name, posix }) {
+      await wait(300);
+      if (!window.TIMEZONES.some((z) => z[1] === name)) return fail(400, "bad_timezone", `${name} is not a time zone this clock knows.`);
+      state.timezone = { name, posix };
+      state.face.key = "";
       return { ok: true };
     },
     async setBrightness(value) {
-      await wait(150);
+      await wait(120);
+      if (!Number.isInteger(value) || value < 5 || value > 100) return fail(400, "bad_value", "Brightness must be a whole number from 5 to 100.");
       state.brightness = value;
       return { ok: true };
     },
     async test(name) {
       await wait(60);
-      return { ok: true, name };
+      clearTimeout(state.testTimer);
+      if (name === "resume") { state.test = null; return { ok: true }; }
+      if (!TEST_MS[name]) return fail(400, "bad_test", "Pick leds, words, gif or resume.");
+      state.test = name;
+      state.testTimer = setTimeout(() => { state.test = null; }, TEST_MS[name]);
+      return { ok: true };
+    },
+    async finishSetup() {
+      await wait(100);
+      state.mode = "normal";
+      return { ok: true };
     },
 
-    // Prototype-only hooks
+    // Prototype switcher only
     _proto: {
       setPlatform(p) { state.platform = p; },
       setMode(m) { state.mode = m; },

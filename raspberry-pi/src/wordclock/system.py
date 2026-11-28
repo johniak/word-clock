@@ -205,7 +205,7 @@ class NmcliSystem(System):
 
 
 class FakeSystem(System):
-    """For development on a computer and for tests. Passwords shorter than 8 characters are 'wrong'."""
+    """For development on a computer and for tests. Passwords shorter than 8 characters, or containing "wrong", are rejected."""
 
     NETWORKS = [
         {"ssid": "Kowalscy-5G", "rssi": -52, "secure": True},
@@ -239,7 +239,7 @@ class FakeSystem(System):
         time.sleep(self.delay)
         known = next((n for n in self.NETWORKS if n["ssid"] == ssid), None)
         needs_password = known["secure"] if known else bool(password)
-        if needs_password and len(password or "") < 8:
+        if needs_password and (len(password or "") < 8 or "wrong" in password):
             self._set_state("failed", ssid)
             return
         with self._lock:

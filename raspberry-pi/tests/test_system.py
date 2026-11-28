@@ -55,6 +55,11 @@ class FakeSystemTest(unittest.TestCase):
         self.assertEqual(wait_for_state(s)["state"], "failed")
         self.assertNotEqual(s.wifi_status()["ssid"], "Kowalscy")
 
+    def test_password_with_wrong_in_it_fails(self):
+        s = FakeSystem(delay=0)
+        s.connect_wifi("Kowalscy", "wrong-password")
+        self.assertEqual(wait_for_state(s)["state"], "failed")
+
     def test_good_password_connects(self):
         s = FakeSystem(delay=0)
         s.connect_wifi("Kowalscy", "correct-horse")
