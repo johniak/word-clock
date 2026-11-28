@@ -6,8 +6,9 @@
 #define USE_SERIAL 1
 #define LED_PIN 13
 
-// Timezone information for Wrocław, Poland
-#define GMT_OFFSET_SEC 3600      // 1 hour offset (CET)
-#define DAYLIGHT_OFFSET_SEC 3600 // Additional 1 hour for daylight saving (CEST)
+// POSIX TZ string: UTC offset plus the rules for when daylight saving time starts and ends.
+// Europe/Warsaw (and most of the EU): CET/CEST, DST from the last Sunday of March to the last Sunday of October.
+// Find the string for your zone here: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
+#define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"
 
 #endif
