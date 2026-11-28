@@ -49,6 +49,7 @@ class ClockServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server: ClockServer
     protocol_version = "HTTP/1.1"
+    timeout = 15  # seconds a client may stay silent before the connection is dropped
 
     # ---- plumbing ----
 
@@ -69,16 +70,24 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, data):
         self._send(status, json.dumps(data).encode(), "application/json")
 
-    def _body(self) -> dict:
+    def _read_raw_body(self):
+        """Read the whole body before answering, so the next request on a kept-alive connection starts clean."""
+        self._raw = b""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
+            length = -1
+        if length < 0:
+            self.close_connection = True
             raise ApiError(400, "bad_json", "The request body could not be read.")
         if length > MAX_BODY:
+            self.close_connection = True
             raise ApiError(413, "too_large", "The request body is too large.")
-        raw = self.rfile.read(length) if length else b""
+        self._raw = self.rfile.read(length) if length else b""
+
+    def _body(self) -> dict:
         try:
-            data = json.loads(raw or b"{}")
+            data = json.loads(self._raw or b"{}")
         except ValueError:
             raise ApiError(400, "bad_json", "The request body is not valid JSON.")
         if not isinstance(data, dict):
@@ -99,6 +108,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/"):
             route = ROUTES.get((method, url.path))
             try:
+                if method == "POST":
+                    self._read_raw_body()
+                    # A page on another site can POST text/plain without asking first; requiring JSON makes
+                    # the browser ask (CORS preflight), and this server never says yes.
+                    ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if ctype != "application/json":
+                        raise ApiError(415, "bad_content_type", "Send the request as application/json.")
                 if route is None:
                     known = any(p == url.path for (_, p) in ROUTES)
                     raise ApiError(405 if known else 404, "method_not_allowed" if known else "not_found",
@@ -112,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": "internal", "message": "The clock hit an error. Try again."})
             return
         if method != "GET":
+            self.close_connection = True  # the body was not read
             self._json(405, {"error": "method_not_allowed", "message": "Only GET works here."})
             return
         self._static(url.path)

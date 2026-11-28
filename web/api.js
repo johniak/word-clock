@@ -17,8 +17,12 @@
   }
   window.ApiError = ApiError;
 
+  const TIMEOUT_MS = 5000; // a clock that left the network makes fetch hang instead of failing
+
   async function call(method, path, body) {
-    const opts = { method, headers: {} };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const opts = { method, headers: {}, signal: controller.signal };
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
@@ -28,6 +32,8 @@
       res = await fetch(path, opts);
     } catch (e) {
       throw new ApiError(0, "offline", "The clock isn't answering. Check that this device is on the same network as the clock.");
+    } finally {
+      clearTimeout(timer);
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* empty or not JSON */ }

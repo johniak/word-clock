@@ -436,21 +436,23 @@
 
   /*
    * Wait for the clock to report the outcome of joining a network.
-   * Resolves { state: "connected", ip } or { state: "failed" } or { state: "moved" } when the
-   * clock stops answering because it left this network.
+   * A clock with one radio leaves this network while it tries the new one, and comes back if it
+   * can't join (up to about a minute later). So losing it is not an answer: keep asking until the
+   * time is up. onAway(true/false) reports when the clock stops or starts answering.
+   * Resolves { state: "connected", ip }, { state: "failed" }, or { state: "moved" } if the clock
+   * never came back.
    */
-  async function waitForJoin(timeoutMs = 60000) {
+  async function waitForJoin({ timeoutMs = 75000, onAway = () => {} } = {}) {
     const end = Date.now() + timeoutMs;
-    let unreachableSince = 0;
+    let away = false;
     while (Date.now() < end) {
       await wait(1000);
       try {
         const s = await api.wifiState();
-        unreachableSince = 0;
+        if (away) { away = false; onAway(false); }
         if (s.state === "connected" || s.state === "failed") return s;
       } catch (e) {
-        unreachableSince = unreachableSince || Date.now();
-        if (Date.now() - unreachableSince > 6000) return { state: "moved" };
+        if (!away) { away = true; onAway(true); }
       }
     }
     return { state: "moved" };
@@ -540,6 +542,7 @@
       const btn = $("button[type=submit]", form);
       const showError = (msg) => { err.textContent = msg; err.hidden = false; };
       err.hidden = true;
+      err.classList.remove("note");
       if (!ssid) { showError("Enter the network name."); form.ssid.focus(); return; }
       if (password && password.length < 8) { showError("Wi‑Fi passwords have at least 8 characters."); form.password.focus(); return; }
       if (mode === "choose") return onDone({ ssid, password });
@@ -549,7 +552,13 @@
       btn.textContent = `Connecting to ${ssid}`;
       try {
         await api.saveWifi({ ssid, password });
-        const result = await waitForJoin();
+        const result = await waitForJoin({
+          onAway: (isAway) => {
+            err.classList.toggle("note", isAway);
+            if (isAway) showError(`The clock left this network to try ${ssid}. If it can't join, it comes back here within a minute.`);
+            else err.hidden = true;
+          },
+        });
         if (result.state === "failed") {
           showError(`The clock couldn't join ${ssid}. Check the password and try again. It's still on its previous network.`);
           form.password?.select();

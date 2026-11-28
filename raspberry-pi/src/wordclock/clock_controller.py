@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 import threading
 import time
+import traceback
 from datetime import datetime
 
 from word_clock import WordClock
@@ -132,30 +133,41 @@ class ClockController:
     # ---- the clock thread ----
 
     def _loop(self):
+        # The clock must keep ticking whatever goes wrong in one pass (a broken GIF, an LED error):
+        # the web server would otherwise keep serving a frozen face and systemd would never restart us.
         while self._running:
-            with self._lock:
-                gen = self._test_gen
-                brightness, self._pending_brightness = self._pending_brightness, None
-                force, self._force = self._force, False
+            try:
+                self._step()
+            except Exception:
+                traceback.print_exc()
+                with self._lock:
+                    self._test_name, self._test_gen, self._force = None, None, True
+                self._sleep(self.tick)
 
-            if brightness is not None:
-                self.hal.set_brightness(brightness)
-                self.hal.show()
+    def _step(self):
+        with self._lock:
+            gen = self._test_gen
+            brightness, self._pending_brightness = self._pending_brightness, None
+            force, self._force = self._force, False
 
-            if gen is not None:
-                try:
-                    delay = next(gen)
-                except StopIteration:
-                    with self._lock:
-                        if self._test_gen is gen:
-                            self._test_name, self._test_gen = None, None
-                    self.word_clock.display_time(force=True)
-                    continue
-                self._sleep(delay * self.speed)
-                continue
+        if brightness is not None:
+            self.hal.set_brightness(brightness)
+            self.hal.show()
 
-            self.word_clock.display_time(force=force)
-            self._sleep(self.tick)
+        if gen is not None:
+            try:
+                delay = next(gen)
+            except StopIteration:
+                with self._lock:
+                    if self._test_gen is gen:
+                        self._test_name, self._test_gen = None, None
+                self.word_clock.display_time(force=True)
+                return
+            self._sleep(delay * self.speed)
+            return
+
+        self.word_clock.display_time(force=force)
+        self._sleep(self.tick)
 
     def _sleep(self, seconds):
         self._wake.wait(seconds)

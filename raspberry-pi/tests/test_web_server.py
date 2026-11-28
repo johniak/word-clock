@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import socket
@@ -145,6 +146,40 @@ class WebServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers["Content-Type"])
         self.assertIn(b"clock", data)
+
+    def test_post_without_json_content_type_is_refused(self):
+        # Another website can send text/plain without a preflight; JSON content type forces one.
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/brightness", data=b'{"value": 20}', method="POST")
+        req.add_header("Content-Type", "text/plain")
+        try:
+            urllib.request.urlopen(req, timeout=5)
+            self.fail("expected 415")
+        except urllib.error.HTTPError as e:
+            with e:
+                self.assertEqual(e.code, 415)
+                self.assertEqual(json.loads(e.read())["error"], "bad_content_type")
+        self.assertNotEqual(self.api("GET", "/api/status")[1]["brightness"], 20)
+
+    def test_keep_alive_after_post_with_unread_body(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST", "/api/setup/finish", body=b"{}", headers={"Content-Type": "application/json"})
+            r = conn.getresponse()
+            r.read()
+            self.assertEqual(r.status, 200)
+            conn.request("GET", "/api/info")
+            r = conn.getresponse()
+            self.assertEqual(r.status, 200)
+            self.assertIn("platform", json.loads(r.read()))
+        finally:
+            conn.close()
+
+    def test_negative_content_length(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+            s.sendall(b"POST /api/brightness HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                      b"Content-Length: -1\r\nConnection: close\r\n\r\n")
+            data = s.recv(4096)
+        self.assertEqual(int(data.split(b" ", 2)[1]), 400)
 
     def test_path_traversal(self):
         for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/../../etc/passwd"):

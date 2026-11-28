@@ -24,11 +24,11 @@ CAPABILITIES = {"wifi", "captive_portal", "timezone", "brightness", "tests", "re
 failures = []
 
 
-def call(base, method, path, body=None, raw=None):
+def call(base, method, path, body=None, raw=None, content_type="application/json"):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(base + path, data=data, method=method)
     if data is not None:
-        req.add_header("Content-Type", "application/json")
+        req.add_header("Content-Type", content_type)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -111,6 +111,9 @@ def main():
         expect(status == 400 and body.get("error") == "bad_value", f"brightness 0 -> {status} {body}")
         status, body = call(base, "POST", "/api/test", {"name": "disco"})
         expect(status == 400 and body.get("error") == "bad_test", f"test disco -> {status} {body}")
+        # Other websites can send text/plain without a CORS preflight, so it must be refused.
+        status, body = call(base, "POST", "/api/brightness", raw=b'{"value": 20}', content_type="text/plain")
+        expect(status == 415 and body.get("error") == "bad_content_type", f"text/plain POST -> {status} {body}")
         status, body = call(base, "GET", "/api/nope")
         expect(status == 404 and body.get("error") == "not_found", f"unknown api -> {status} {body}")
 

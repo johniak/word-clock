@@ -131,13 +131,33 @@ class System:
 class NmcliSystem(System):
     """Raspberry Pi OS Bookworm: NetworkManager and systemd. The service runs as root."""
 
+    STATUS_CACHE_SECONDS = 5  # the page polls every 5 s per open tab
+
+    def __init__(self):
+        super().__init__()
+        self._cache: dict[str, tuple[float, object]] = {}
+
+    def _cached(self, key, fn):
+        now = time.monotonic()
+        hit = self._cache.get(key)
+        if hit and now - hit[0] < self.STATUS_CACHE_SECONDS:
+            return hit[1]
+        value = fn()
+        self._cache[key] = (now, value)
+        return value
+
     def _run(self, *args, timeout=40) -> subprocess.CompletedProcess:
         return subprocess.run(list(args), capture_output=True, text=True, timeout=timeout)
 
     def wifi_status(self) -> dict:
+        return dict(self._cached("wifi", self._read_wifi_status))
+
+    def _read_wifi_status(self) -> dict:
         ssid, rssi = None, None
         try:
-            out = self._run("nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi", timeout=10).stdout
+            # --rescan no: reading the status must never start a scan (it briefly disturbs the radio)
+            out = self._run("nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi", "list", "--rescan", "no",
+                            timeout=10).stdout
             for line in out.splitlines():
                 parts = _split_terse(line)
                 if len(parts) >= 3 and parts[0] == "yes":
@@ -177,6 +197,7 @@ class NmcliSystem(System):
             ok = False
         if ok:
             time.sleep(2)  # let DHCP settle before reporting the address
+            self._cache.pop("wifi", None)
             self._set_state("connected", ssid, _local_ip())
             return
         if previous:
@@ -184,9 +205,13 @@ class NmcliSystem(System):
                 self._run("nmcli", "con", "up", "id", previous, timeout=45)
             except (OSError, subprocess.SubprocessError):
                 pass
+        self._cache.pop("wifi", None)
         self._set_state("failed", ssid)
 
     def timezone(self) -> str:
+        return self._cached("timezone", self._read_timezone)
+
+    def _read_timezone(self) -> str:
         try:
             out = self._run("timedatectl", "show", "-p", "Timezone", "--value", timeout=10).stdout.strip()
             if out:
@@ -202,6 +227,7 @@ class NmcliSystem(System):
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or "timedatectl failed")
         time.tzset()  # this process picks up the new /etc/localtime
+        self._cache.pop("timezone", None)
 
 
 class FakeSystem(System):

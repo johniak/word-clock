@@ -406,6 +406,8 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 
 .form-error { color: var(--bad); font-size: 0.875rem; }
 .form-error::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 8px var(--bad); margin-right: 8px; vertical-align: 0.1em; }
+.form-error.note { color: var(--text); }
+.form-error.note::before { background: var(--led-yellow); box-shadow: 0 0 8px var(--led-yellow); animation: pulse 1s var(--ease-in-out) infinite; }
 
 .link-btn {
   appearance: none; border: 0; background: transparent; padding: 6px 0;

@@ -2,7 +2,9 @@ import time
 import unittest
 
 import helpers  # noqa: F401
-from system import FakeSystem, is_valid_timezone, parse_nmcli_scan
+import subprocess
+
+from system import FakeSystem, NmcliSystem, is_valid_timezone, parse_nmcli_scan
 
 
 def wait_for_state(system, timeout=2.0):
@@ -36,6 +38,33 @@ class TimezoneValidationTest(unittest.TestCase):
         self.assertFalse(is_valid_timezone("Mars/Base"))
         self.assertFalse(is_valid_timezone("../../etc/passwd"))
         self.assertFalse(is_valid_timezone(""))
+
+
+class RecordingNmcli(NmcliSystem):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def _run(self, *args, timeout=40):
+        self.calls.append(args)
+        out = "yes:Home:80\nno:Other:40\n" if args[0] == "nmcli" else "Europe/Warsaw\n"
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+
+class NmcliStatusTest(unittest.TestCase):
+    def test_status_never_triggers_a_rescan(self):
+        s = RecordingNmcli()
+        self.assertEqual(s.wifi_status()["ssid"], "Home")
+        nmcli = [c for c in s.calls if c[0] == "nmcli"]
+        self.assertTrue(nmcli and all("--rescan" in c and c[c.index("--rescan") + 1] == "no" for c in nmcli))
+
+    def test_status_is_cached_between_polls(self):
+        s = RecordingNmcli()
+        for _ in range(5):
+            s.wifi_status()
+            s.timezone()
+        self.assertEqual(len([c for c in s.calls if c[0] == "nmcli"]), 1)
+        self.assertEqual(len([c for c in s.calls if c[0] == "timedatectl"]), 1)
 
 
 class FakeSystemTest(unittest.TestCase):

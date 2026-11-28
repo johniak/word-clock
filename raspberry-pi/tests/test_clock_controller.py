@@ -85,5 +85,51 @@ class ClockControllerTest(unittest.TestCase):
         self.assertEqual(self.settings.get("timezone")["name"], "Europe/Lisbon")
 
 
+class FlakyWordClock(WordClock):
+    """Fails the first few times, like a broken GIF at the top of the hour."""
+
+    def __init__(self, hal, failures):
+        super().__init__(hal, None)
+        self.failures = failures
+
+    def display_time(self, now=None, force=False):
+        if self.failures > 0:
+            self.failures -= 1
+            raise RuntimeError("boom")
+        super().display_time(now, force)
+
+
+class ClockSurvivesErrorsTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.hal = FakeDisplayHAL()
+        self.settings = Settings(os.path.join(self.dir.name, "s.json"), {"brightness": 50, "timezone": None})
+
+    def tearDown(self):
+        self.ctl.stop()
+        self.dir.cleanup()
+
+    def test_clock_keeps_running_after_an_error(self):
+        self.ctl = ClockController(self.hal, FlakyWordClock(self.hal, 3), self.settings, FakeSystem(delay=0),
+                                   tick=0.01, speed=0.002)
+        self.ctl.start()
+        self.assertTrue(eventually(lambda: self.ctl.status()["face"]))
+        self.assertTrue(self.ctl._thread.is_alive())
+
+    def test_failing_test_ends_and_time_comes_back(self):
+        self.ctl = ClockController(self.hal, WordClock(self.hal, None), self.settings, FakeSystem(delay=0),
+                                   tick=0.01, speed=0.002)
+
+        def broken():
+            yield 0.01
+            raise RuntimeError("LED strip unplugged")
+
+        self.ctl._test_words = broken
+        self.ctl.start()
+        self.ctl.run_test("words")
+        self.assertTrue(eventually(lambda: self.ctl.current_test is None))
+        self.assertTrue(self.ctl._thread.is_alive())
+
+
 if __name__ == "__main__":
     unittest.main()
