@@ -46,6 +46,8 @@ The idea of a setup web page comes from bmellink's fork (issue #11). We do not m
 
 All JSON. Errors: HTTP 4xx/5xx with `{"error": "<code>", "message": "<human text>"}`.
 
+Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB.
+
 ```
 GET  /api/info
   -> { platform: "esp32"|"rpi", board, hostname, ap_ssid, version,
