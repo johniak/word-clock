@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151618">
+<title>Word Clock</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<main class="layout">
+  <!-- The clock face: mirrors the LEDs on the device -->
+  <section class="face" aria-label="Clock face">
+    <div class="plate" id="plate">
+      <div class="grid" id="grid" role="img" aria-label=""></div>
+    </div>
+    <p class="readout" id="readout" aria-live="polite"></p>
+    <button class="btn btn-lit resume" id="resume" hidden>Back to the time</button>
+  </section>
+
+  <!-- Normal mode: settings and diagnostics -->
+  <div class="panel" id="panel-normal">
+    <section class="row">
+      <div class="row-head">
+        <h2 id="brightness-label">Brightness</h2>
+        <output id="brightness-value" for="brightness">60%</output>
+      </div>
+      <input type="range" id="brightness" min="5" max="100" step="1" value="60" aria-labelledby="brightness-label">
+    </section>
+
+    <section class="row">
+      <div class="row-head">
+        <h2>Wi‑Fi</h2>
+        <span class="signal" id="wifi-signal" aria-hidden="true"></span>
+      </div>
+      <dl class="facts">
+        <div><dt>Network</dt><dd id="wifi-ssid"></dd></div>
+        <div><dt>Address</dt><dd id="wifi-ip"></dd></div>
+      </dl>
+      <button class="btn" data-open="dlg-wifi">Change network</button>
+      <p class="hint" data-cap="reset_button">To start over, hold the <kbd>BOOT</kbd> button on the board for 3 seconds. The clock forgets its Wi‑Fi and opens its own setup network.</p>
+    </section>
+
+    <section class="row">
+      <div class="row-head"><h2>Time zone</h2></div>
+      <dl class="facts">
+        <div><dt>City</dt><dd id="tz-city"></dd></div>
+        <div><dt>Offset</dt><dd id="tz-offset"></dd></div>
+      </dl>
+      <p class="hint" id="tz-next"></p>
+      <button class="btn" data-open="dlg-tz">Change time zone</button>
+    </section>
+
+    <section class="row">
+      <div class="row-head"><h2>Test the clock</h2></div>
+      <p class="hint">Runs on the clock and on the face above. The time comes back on its own when a test ends.</p>
+      <div class="tests">
+        <button class="btn test" data-test="leds"><span class="test-name">Every LED</span><span class="test-desc">One by one, in wiring order</span></button>
+        <button class="btn test" data-test="words"><span class="test-name">Every word</span><span class="test-desc">Each word lights in turn</span></button>
+        <button class="btn test" data-test="gif"><span class="test-name">Hourly animation</span><span class="test-desc">What plays on the hour</span></button>
+      </div>
+    </section>
+
+    <section class="row about">
+      <div class="row-head"><h2>About this clock</h2></div>
+      <dl class="facts">
+        <div><dt>Name</dt><dd id="about-host"></dd></div>
+        <div><dt>Runs on</dt><dd id="about-platform"></dd></div>
+        <div><dt>Version</dt><dd id="about-version"></dd></div>
+        <div><dt>Running for</dt><dd id="about-uptime"></dd></div>
+      </dl>
+      <p class="credit">Setup page idea by <a href="https://github.com/bmellink/word-clock" target="_blank" rel="noopener">bmellink</a>. <a href="https://github.com/johniak/word-clock" target="_blank" rel="noopener">Project on GitHub</a></p>
+    </section>
+  </div>
+
+  <!-- Setup mode: first configuration over the clock's own network -->
+  <div class="panel setup" id="panel-setup" hidden>
+    <header class="setup-head">
+      <h1>Set up your word clock</h1>
+      <p>Tell the clock which Wi‑Fi to join and where it lives. It takes about a minute.</p>
+    </header>
+
+    <ol class="steps" id="steps">
+      <li class="step" data-step="1">
+        <h2><span class="step-n">1</span>Choose your Wi‑Fi</h2>
+        <div class="step-body"><div class="netpicker" data-picker="setup"></div></div>
+        <p class="step-summary"></p>
+      </li>
+      <li class="step" data-step="2">
+        <h2><span class="step-n">2</span>Pick your time zone</h2>
+        <div class="step-body"><div class="zonepicker" data-picker="setup"></div>
+          <button class="btn btn-lit" id="setup-zone-next">Use this time zone</button>
+        </div>
+        <p class="step-summary"></p>
+      </li>
+      <li class="step" data-step="3">
+        <h2><span class="step-n">3</span>Connect</h2>
+        <div class="step-body" id="setup-finish"></div>
+      </li>
+    </ol>
+  </div>
+</main>
+
+<!-- Change Wi-Fi -->
+<dialog class="sheet" id="dlg-wifi" aria-labelledby="dlg-wifi-title">
+  <div class="sheet-head">
+    <h2 id="dlg-wifi-title">Change network</h2>
+    <button class="icon-btn" data-close aria-label="Close">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="netpicker" data-picker="dialog"></div>
+</dialog>
+
+<!-- Change time zone -->
+<dialog class="sheet" id="dlg-tz" aria-labelledby="dlg-tz-title">
+  <div class="sheet-head">
+    <h2 id="dlg-tz-title">Change time zone</h2>
+    <button class="icon-btn" data-close aria-label="Close">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="zonepicker" data-picker="dialog"></div>
+  <button class="btn btn-lit sheet-action" id="tz-save">Save time zone</button>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- Prototype controls: not part of the real interface -->
+<aside class="proto" aria-label="Prototype controls">
+  <span class="proto-tag">Prototype</span>
+  <div class="seg" role="group" aria-label="Screen">
+    <button data-proto-mode="normal" aria-pressed="true">Clock</button>
+    <button data-proto-mode="setup" aria-pressed="false">First setup</button>
+  </div>
+  <div class="seg" role="group" aria-label="Platform">
+    <button data-proto-platform="esp32" aria-pressed="true">ESP32</button>
+    <button data-proto-platform="rpi" aria-pressed="false">Pi</button>
+  </div>
+</aside>
+
+<script src="api-mock.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
