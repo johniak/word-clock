@@ -1,7 +1,55 @@
+from __future__ import annotations
+
 import random
 from datetime import datetime
-from gif import display_gif
-from clock_display_hal import ClockDisplayHAL
+
+
+def words_for(hour24: int, minute: int) -> list[str]:
+    """The words the clock lights for a time, in the order the firmware lights them."""
+    hour = hour24 % 12 or 12
+    words = ["IT", "IS"]
+    if minute < 5:
+        words.append("OCLOCK")
+    else:
+        words.append(minutes_word(minute))
+        words.append("MINUTES")
+        if minute < 35:
+            words.append("PAST")
+        else:
+            words.append("TO")
+            hour = hour % 12 + 1
+    words.append(f"HOUR_{hour}")
+    return words
+
+
+def minutes_word(minute: int) -> str:
+    if minute < 5:
+        return "OCLOCK"
+    if minute < 10:
+        return "FIVE"
+    if minute < 15:
+        return "TEN"
+    if minute < 20:
+        return "FIFTEEN"
+    if minute < 25:
+        return "TWENTY"
+    if minute < 30:
+        return "TWENTYFIVE"
+    if minute < 35:
+        return "THIRTY"
+    if minute < 40:
+        return "TWENTYFIVE"
+    if minute < 45:
+        return "TWENTY"
+    if minute < 50:
+        return "FIFTEEN"
+    if minute < 55:
+        return "TEN"
+    return "FIVE"
+
+
+def to_hex(color) -> str:
+    return "#%02x%02x%02x" % tuple(color)
 
 
 class WordClock:
@@ -16,81 +64,40 @@ class WordClock:
         (165, 42, 42),  # Brown
     ]
 
-    def __init__(self, clock_display_hal,gif_path):
+    def __init__(self, clock_display_hal, gif_path):
         self.last_hour = -1
-        self.all_last_highlighted_words = ""
         self.clock_display_hal = clock_display_hal
-        self.gif_path=gif_path
-
-    def highlight_word(self, word, color=(255, 255, 255)):
-        if word in ClockDisplayHAL.WORDS_TO_LEDS:
-            self.clock_display_hal.display_word(word, color)
-
-    def get_minutes_word(self, minute):
-        if minute < 5:
-            return "OCLOCK"
-        elif minute < 10:
-            return "FIVE"
-        elif minute < 15:
-            return "TEN"
-        elif minute < 20:
-            return "FIFTEEN"
-        elif minute < 25:
-            return "TWENTY"
-        elif minute < 30:
-            return "TWENTYFIVE"
-        elif minute < 35:
-            return "THIRTY"
-        elif minute < 40:
-            return "TWENTYFIVE"
-        elif minute < 45:
-            return "TWENTY"
-        elif minute < 50:
-            return "FIFTEEN"
-        elif minute < 55:
-            return "TEN"
-        else:
-            return "FIVE"
+        self.gif_path = gif_path
+        self._shown_words: list[str] = []
+        self.face: list[dict] = []  # [{"word": "IT", "color": "#rrggbb"}], what the LEDs show
 
     def get_random_color(self):
         return random.choice(WordClock.COLORS)
 
-    def display_time(self):
-        now = datetime.now()
-        hour = now.hour % 12 or 12  # Ensure hour is 1-12
-        minute = now.minute
-        self.clock_display_hal.clear_pixels(show=False)
-        if hour != self.last_hour and self.gif_path:
-            if minute == 0:
-                display_gif(self.gif_path,self.clock_display_hal)
-                self.clock_display_hal.clear_pixels(show=False)
-                self.last_hour = hour
+    def display_time(self, now: datetime | None = None, force: bool = False):
+        now = now or datetime.now()
+        hour = now.hour % 12 or 12
 
-        self.highlight_word("IT", self.get_random_color())
-        self.highlight_word("IS", self.get_random_color())
-        all_highlighted_words = "ITIS"
+        if hour != self.last_hour and self.gif_path and now.minute == 0:
+            from gif import display_gif  # needs Pillow; only loaded when the animation plays
 
-        if minute < 5:
-            self.highlight_word("OCLOCK", self.get_random_color())
-            all_highlighted_words += "OCLOCK"
-        elif minute < 35:
-            self.highlight_word("PAST", self.get_random_color())
-            all_highlighted_words += "PAST"
-            self.highlight_word("MINUTES", self.get_random_color())
-            all_highlighted_words += "MINUTES"
+            display_gif(self.gif_path, self.clock_display_hal)
+            self.last_hour = hour
+            force = True
+
+        words = words_for(now.hour, now.minute)
+        if words == self._shown_words and not force:
+            return
+
+        if words == self._shown_words:
+            colors = [tuple(int(f["color"][i:i + 2], 16) for i in (1, 3, 5)) for f in self.face]
         else:
-            self.highlight_word("TO", self.get_random_color())
-            all_highlighted_words += "TO"
-            self.highlight_word("MINUTES", self.get_random_color())
-            all_highlighted_words += "MINUTES"
-            hour = (hour + 1) % 12 or 12  # Adjust hour for "to" display
+            colors = [self.get_random_color() for _ in words]
 
-        hour_word = f"HOUR_{hour}"
-        self.highlight_word(self.get_minutes_word(minute), self.get_random_color())
-        all_highlighted_words += self.get_minutes_word(minute)
-        self.highlight_word(hour_word, self.get_random_color())
-        all_highlighted_words += hour_word
+        self.clock_display_hal.clear_pixels(show=False)
+        for word, color in zip(words, colors):
+            self.clock_display_hal.display_word(word, color)
+        self.clock_display_hal.show()
 
-        if self.all_last_highlighted_words != all_highlighted_words:
-            self.clock_display_hal.show()
-            self.all_last_highlighted_words = all_highlighted_words
+        self._shown_words = words
+        self.face = [{"word": w, "color": to_hex(c)} for w, c in zip(words, colors)]
