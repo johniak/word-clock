@@ -485,12 +485,12 @@
       const action = mode === "connect" ? "Connect" : "Use this network";
       return `
         <form class="net-join" novalidate>
-          ${!net ? `<div class="field"><label for="ssid-${mode}">Network name</label><input class="input" id="ssid-${mode}" name="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="32"></div>` : ""}
+          ${!net ? `<div class="field"><label for="ssid-${mode}">Network name</label><input class="input" id="ssid-${mode}" name="ssid" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required maxlength="32" enterkeyhint="next"></div>` : ""}
           ${needsPw ? `
           <div class="field">
             <label for="pw-${mode}">Password${net ? ` for ${esc(net.ssid)}` : ""}</label>
             <div class="input-wrap">
-              <input class="input" id="pw-${mode}" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="63">
+              <input class="input" id="pw-${mode}" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63" enterkeyhint="go">
               <button type="button" class="reveal-btn" aria-pressed="false">Show</button>
             </div>
           </div>` : `<p class="hint">${esc(net.ssid)} is an open network. Anyone nearby can see what the clock sends.</p>`}
@@ -519,7 +519,12 @@
         selected = selected === n ? null : n;
         manual = false;
         render();
-        $("input", root)?.focus();
+        const input = $("input", root);
+        if (input) {
+          input.focus();
+          // keep the password field and its button above the phone keyboard
+          $(".net-join", root)?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+        }
       }));
       $("[data-manual]", root)?.addEventListener("click", () => { manual = true; selected = null; render(); $("input", root).focus(); });
       $("[data-rescan]", root).addEventListener("click", () => { selected = null; manual = false; scan(); });
@@ -588,7 +593,7 @@
     root.innerHTML = `
       <div class="field">
         <label for="tz-q-${root.dataset.picker}">Search for a city</label>
-        <input class="input" id="tz-q-${root.dataset.picker}" type="search" placeholder="Warsaw, London, Tokyo" autocomplete="off">
+        <input class="input" id="tz-q-${root.dataset.picker}" type="search" placeholder="Warsaw, London, Tokyo" autocomplete="off" autocorrect="off" enterkeyhint="search">
       </div>
       <ul class="zones" role="listbox" aria-label="Time zones"></ul>
       <p class="zone-preview" aria-live="polite"></p>`;
@@ -715,6 +720,7 @@
     lightWord("IS", "var(--led-white)");
     grid.setAttribute("aria-label", "It is");
     readout.innerHTML = `You're on the clock's own network, <strong>${esc(app.info.ap_ssid)}</strong>`;
+    $("#setup-net").innerHTML = `Connected to the clock's network <strong>${esc(app.info.ap_ssid)}</strong>.`;
   }
 
   function goStep(n) {

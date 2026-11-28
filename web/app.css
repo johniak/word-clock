@@ -42,7 +42,16 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+
+button, a, input[type="range"], .net-btn, .zone-btn {
+  touch-action: manipulation;  /* no double-tap-zoom wait */
+}
+button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 
 body {
   margin: 0;
@@ -51,7 +60,6 @@ body {
   color: var(--text);
   font: 400 1rem/1.5 var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  -webkit-tap-highlight-color: transparent;
 }
 
 /* Fuzzy-skin print texture over the whole surface */
@@ -72,7 +80,6 @@ h1 { font-size: 1.6rem; line-height: 1.2; }
 h2 { font-size: 1.0625rem; line-height: 1.3; }
 p { margin: 0; }
 a { color: var(--text); text-underline-offset: 0.2em; text-decoration-color: var(--text-dim); }
-a:hover { color: var(--lit); text-decoration-color: var(--lit); }
 kbd {
   font: 600 0.8em var(--font-ui);
   padding: 0.05em 0.4em;
@@ -92,7 +99,7 @@ kbd {
 .layout {
   width: min(100%, 1120px);
   margin: 0 auto;
-  padding: max(20px, env(safe-area-inset-top)) 20px 120px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 120px max(20px, env(safe-area-inset-left));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 28px;
@@ -167,9 +174,24 @@ kbd {
 }
 .readout strong { color: var(--text); font-weight: 600; white-space: nowrap; }
 
-/* During first setup the task matters more than the face, so the face steps back on phones */
+/* First setup on a phone: the task comes first. The face shrinks to a small picture of the clock
+   next to the title, so the list of networks is on the first screen. */
+.setup-net { display: none; }
 @media (max-width: 899px) {
-  .is-setup .plate { width: min(100%, 300px); }
+  .is-setup .layout {
+    grid-template-columns: minmax(0, 1fr) 96px;
+    column-gap: 18px;
+    row-gap: 0;
+    align-items: start;
+  }
+  .is-setup #panel-setup { display: contents; }
+  .is-setup .face { grid-column: 2; grid-row: 1; gap: 0; padding-top: 4px; }
+  .is-setup .setup-head { grid-column: 1; grid-row: 1; padding-bottom: 0; }
+  .is-setup .steps { grid-column: 1 / -1; grid-row: 2; margin-top: 22px; }
+  .is-setup .readout { display: none; }
+  .is-setup .plate { padding: 12% 9% 13%; border-radius: 7px; }
+  .is-setup .setup-head h1 { font-size: 1.45rem; }
+  .is-setup .setup-net { display: block; }
 }
 
 .resume { justify-self: center; }
@@ -226,7 +248,6 @@ kbd {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 0 var(--groove-light);
   transition: color 180ms var(--ease-out), text-shadow 180ms var(--ease-out), background-color 180ms var(--ease-out), transform 120ms var(--ease-out);
 }
-.btn:hover { color: var(--lit); text-shadow: 0 0 12px rgba(246, 246, 239, 0.45); background-color: rgba(255, 255, 255, 0.02); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { color: var(--unlit); text-shadow: none; cursor: default; transform: none; background: transparent; }
 
@@ -237,7 +258,6 @@ kbd {
   text-shadow: 0 0 10px rgba(246, 246, 239, 0.45);
   box-shadow: inset 0 0 0 1px rgba(246, 246, 239, 0.22), 0 0 24px -6px rgba(246, 246, 239, 0.25), 0 1px 0 var(--groove-light);
 }
-.btn-lit:hover { background: #222327; text-shadow: 0 0 14px rgba(246, 246, 239, 0.7); }
 
 .btn.busy { color: var(--text-dim); text-shadow: none; pointer-events: none; }
 .btn.busy::after {
@@ -263,7 +283,6 @@ kbd {
   color: var(--text-dim);
   cursor: pointer;
 }
-.icon-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.04); }
 
 /* ---------- Tests ---------- */
 
@@ -368,7 +387,6 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   border-radius: 8px;
   transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
-.net-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.025); }
 .net-btn .lock { color: var(--text-dim); }
 .net.current .net-name::after { content: "Connected"; margin-left: 10px; font-size: 0.8125rem; color: var(--ok); }
 .net.selected .net-btn { color: var(--lit); text-shadow: 0 0 10px rgba(246, 246, 239, 0.4); }
@@ -402,7 +420,6 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   appearance: none; border: 0; background: transparent; color: var(--text-dim);
   font: 500 0.8125rem var(--font-ui); padding: 8px 10px; border-radius: 8px; cursor: pointer;
 }
-.reveal-btn:hover { color: var(--lit); }
 
 .form-error { color: var(--bad); font-size: 0.875rem; }
 .form-error::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 8px var(--bad); margin-right: 8px; vertical-align: 0.1em; }
@@ -414,7 +431,6 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   color: var(--text-dim); font: 400 0.875rem var(--font-ui); text-align: left; cursor: pointer;
   text-decoration: underline; text-underline-offset: 0.2em; justify-self: start;
 }
-.link-btn:hover { color: var(--lit); }
 
 /* ---------- Time zone picker ---------- */
 
@@ -432,7 +448,6 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: baseline;
   padding: 12px 14px; text-align: left; color: var(--text); font: 400 0.9375rem var(--font-ui);
 }
-.zone-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.03); }
 .zone-btn small { color: var(--text-dim); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .zone-btn[aria-selected="true"] { color: var(--lit); background: var(--plate-raised); text-shadow: 0 0 10px rgba(246, 246, 239, 0.4); }
 .zone-btn[aria-selected="true"] small { color: var(--text); text-shadow: none; }
@@ -452,6 +467,7 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   background: #18191b;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 40px 80px -20px rgba(0, 0, 0, 0.9);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sheet::backdrop { background: rgba(5, 5, 6, 0.6); backdrop-filter: blur(3px); }
 .sheet[open] { display: grid; gap: 14px; animation: sheet-in 320ms var(--ease-out); }
@@ -481,6 +497,8 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 
 .setup-head { display: grid; gap: 10px; padding-bottom: 22px; }
 .setup-head p { color: var(--text-dim); max-width: 46ch; }
+.setup-head .setup-net { font-size: 0.875rem; }
+.setup-net strong { color: var(--text); font-weight: 600; white-space: nowrap; }
 
 .steps { list-style: none; margin: 0; padding: 0; display: grid; }
 .step {
@@ -547,12 +565,42 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
   font: 500 0.8125rem var(--font-ui);
 }
 .proto-tag { color: var(--led-yellow); padding: 0 4px; }
+@media (max-width: 599px) {
+  .proto { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); justify-content: center; gap: 6px; padding: 6px; font-size: 0.75rem; }
+  .proto-tag { display: none; }
+}
 .seg { display: inline-flex; border-radius: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 233, 36, 0.25); }
 .seg button {
   appearance: none; border: 0; background: transparent; color: #d8d2b0; cursor: pointer;
   font: inherit; padding: 6px 10px;
 }
 .seg button[aria-pressed="true"] { background: rgba(255, 233, 36, 0.18); color: #fff7c2; }
+
+/* ---------- Hover: only for a real mouse; a tap on a phone would leave it stuck ---------- */
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover { color: var(--lit); text-decoration-color: var(--lit); }
+  .btn:hover:not(:disabled) { color: var(--lit); text-shadow: 0 0 12px rgba(246, 246, 239, 0.45); background-color: rgba(255, 255, 255, 0.02); }
+  .btn-lit:hover:not(:disabled) { background: #222327; text-shadow: 0 0 14px rgba(246, 246, 239, 0.7); }
+  .icon-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.04); }
+  .net-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.025); }
+  .reveal-btn:hover { color: var(--lit); }
+  .link-btn:hover { color: var(--lit); }
+  .zone-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.03); }
+}
+
+/* ---------- Press feedback for touch (and mouse): on press, not on release ---------- */
+
+.net-btn:active, .zone-btn:active { background: rgba(255, 255, 255, 0.05); }
+.link-btn:active, .reveal-btn:active { color: var(--lit); }
+
+/* A finger needs a taller target than a mouse pointer */
+@media (pointer: coarse) {
+  .link-btn { min-height: 44px; }
+  .zone-btn { min-height: 48px; }
+}
+.icon-btn:active { background: rgba(255, 255, 255, 0.06); }
+.btn-lit:active { background: #222327; }
 
 /* ---------- Reduced motion ---------- */
 
