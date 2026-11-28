@@ -61,7 +61,7 @@ GET  /api/status
        face: [ { word: "IT", color: "#rrggbb" }, ... ],   # what the LEDs show now
        test: null | "leds"|"words"|"gif" }
 
-GET  /api/wifi/scan
+GET  /api/wifi/scan[?refresh=1]            # starts a scan if the last one is older than 15 s, or with ?refresh=1
   -> { status: "scanning" }                 # UI polls until done
   -> { status: "done", networks: [ { ssid, rssi, secure } ] }
 
