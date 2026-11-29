@@ -2,4 +2,5 @@
 .idea
 *.pyc
 DS_Store
-.DS_Storewordclock-dev.json
+.DS_Store
+wordclock-dev.json

@@ -42,6 +42,9 @@ HEART_SMALL = [
 
 RED, GREEN, BLUE, WHITE, OFF = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255), (0, 0, 0)
 TESTS = ("leds", "words", "gif")
+# The whole face lit at once: keep each LED dim. 132 LEDs at full white would draw several amps,
+# far more than the ~20 LEDs the time lights, and more than a USB-powered board can give.
+FULL_FACE_LEVEL = 0.15
 GIF_SECONDS = 4.0
 
 
@@ -186,7 +189,7 @@ class ClockController:
             hal.show()
             yield 0.016
         for color in (RED, GREEN, BLUE, WHITE):
-            hal.pixels.fill(color)
+            hal.pixels.fill(tuple(round(c * FULL_FACE_LEVEL) for c in color))
             hal.show()
             yield 0.55
 
@@ -217,7 +220,7 @@ class ClockController:
                 i += 1
                 yield 0.1
             return
-        for n in range(8):  # no GIF: a beating heart for about four seconds
+        for n in range(8):  # no GIF: a beating heart instead
             self._draw_bitmap(HEART_BIG if n % 2 == 0 else HEART_SMALL)
             yield 0.52 if n % 2 == 0 else 0.3
 

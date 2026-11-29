@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import traceback
 from datetime import datetime
 
 
@@ -79,11 +80,14 @@ class WordClock:
         hour = now.hour % 12 or 12
 
         if hour != self.last_hour and self.gif_path and now.minute == 0:
-            from gif import display_gif  # needs Pillow; only loaded when the animation plays
-
-            display_gif(self.gif_path, self.clock_display_hal)
-            self.last_hour = hour
+            self.last_hour = hour  # played once per hour, even if it fails
             force = True
+            try:
+                from gif import display_gif  # needs Pillow; only loaded when the animation plays
+
+                display_gif(self.gif_path, self.clock_display_hal)
+            except Exception:
+                traceback.print_exc()
 
         words = words_for(now.hour, now.minute)
         if words == self._shown_words and not force:

@@ -55,5 +55,15 @@ class WordClockFaceTest(unittest.TestCase):
         self.assertNotEqual(self.hal.shown[130], (0, 0, 0))
 
 
+class HourlyGifTest(unittest.TestCase):
+    def test_a_broken_gif_does_not_stop_the_time_on_the_hour(self):
+        hal = FakeDisplayHAL()
+        clock = WordClock(hal, gif_path="/no/such/file.gif")
+        clock.display_time(datetime(2026, 11, 28, 10, 0, 1))
+        self.assertEqual([f["word"] for f in clock.face], words_for(10, 0))
+        clock.display_time(datetime(2026, 11, 28, 10, 0, 2))  # the GIF is not retried every second
+        self.assertEqual(clock.last_hour, 10)
+
+
 if __name__ == "__main__":
     unittest.main()

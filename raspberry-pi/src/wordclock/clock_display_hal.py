@@ -79,10 +79,6 @@ class ClockDisplayHAL:
             raise ValueError(f"Invalid x={x}, y={y}. Hardware only supports x=0-11, y=0-10")
         return index
 
-    # Kept for existing callers
-    def cartesian_to_word_clock_led_strip_index(self, x, y):
-        return self.led_index(x, y)
-
     def set_pixel(self, x, y, color, width=12):
         self.pixels[self.led_index(x, y)] = color
 

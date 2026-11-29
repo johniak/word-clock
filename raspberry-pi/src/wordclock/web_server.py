@@ -4,17 +4,25 @@ The API is the same one the ESP32 serves; see docs/superpowers/specs/2026-11-28-
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import os
 import posixpath
+import sys
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from system import WifiBusy
+
 MAX_BODY = 4096
 SCAN_FRESH_SECONDS = 15
+SSID_MAX_BYTES = 32
+PASSWORD_MAX = 63
+POSIX_TZ_MAX = 64
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -42,7 +50,7 @@ class ClockServer(ThreadingHTTPServer):
         self.web_root = os.path.realpath(web_root)
         self.info = info
         self.scan_lock = threading.Lock()
-        self.scan_started = 0.0
+        self.scan_started: float | None = None
         super().__init__(address, Handler)
 
 
@@ -53,16 +61,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- plumbing ----
 
-    def log_message(self, fmt, *args):  # keep the journal quiet; errors still go through log_error
-        pass
+    def log_message(self, fmt, *args):
+        pass  # one line per request would flood the journal; server errors are printed in _dispatch
 
-    def _send(self, status: int, body: bytes, content_type: str, extra=None):
+    def _send(self, status: int, body: bytes, content_type: str):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -73,6 +79,9 @@ class Handler(BaseHTTPRequestHandler):
     def _read_raw_body(self):
         """Read the whole body before answering, so the next request on a kept-alive connection starts clean."""
         self._raw = b""
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            raise ApiError(411, "length_required", "Send the request with a Content-Length.")
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -103,11 +112,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch("POST")
 
+    def _host_allowed(self) -> bool:
+        """Only names that really point at this clock. Stops DNS rebinding: a page on another site that
+        points its own name at the clock's address would otherwise count as the same site."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host.startswith("["):  # [IPv6]:port
+            host = host[1:host.find("]")] if "]" in host else ""
+        elif host.count(":") == 1:
+            host = host.split(":")[0]
+        name = self.server.info.get("hostname", "").lower()
+        if host in ("localhost", name, name + ".local"):
+            return True
+        try:
+            ipaddress.ip_address(host)
+            return True
+        except ValueError:
+            return False
+
     def _dispatch(self, method: str):
         url = urlsplit(self.path)
         if url.path.startswith("/api/"):
             route = ROUTES.get((method, url.path))
             try:
+                if not self._host_allowed():
+                    self.close_connection = True
+                    raise ApiError(403, "bad_host", "Open the clock by its own name or address.")
                 if method == "POST":
                     self._read_raw_body()
                     # A page on another site can POST text/plain without asking first; requiring JSON makes
@@ -119,12 +148,13 @@ class Handler(BaseHTTPRequestHandler):
                     known = any(p == url.path for (_, p) in ROUTES)
                     raise ApiError(405 if known else 404, "method_not_allowed" if known else "not_found",
                                    "This address does not take that request." if known else "There is no such API address.")
-                status, data = route(self, parse_qs(url.query))
+                status, data = route(self, parse_qs(url.query, keep_blank_values=True))
                 self._json(status, data)
             except ApiError as e:
                 self._json(e.status, {"error": e.code, "message": e.message})
-            except Exception as e:  # never let one request take the server down
-                self.log_error("API error on %s: %r", url.path, e)
+            except Exception:  # answer in JSON, so the page can show the error
+                print(f"API error on {url.path}:", file=sys.stderr, flush=True)
+                traceback.print_exc()
                 self._json(500, {"error": "internal", "message": "The clock hit an error. Try again."})
             return
         if method != "GET":
@@ -136,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path: str):
         root = self.server.web_root
         rel = posixpath.normpath(unquote(path)).lstrip("/")
+        if "\x00" in rel:
+            return self._not_found()
         full = os.path.realpath(os.path.join(root, rel))
         if full != root and not full.startswith(root + os.sep):
             return self._not_found()
@@ -163,8 +195,9 @@ class Handler(BaseHTTPRequestHandler):
         srv = self.server
         with srv.scan_lock:
             result = srv.system.scan_result()
-            stale = time.monotonic() - srv.scan_started > SCAN_FRESH_SECONDS
-            if result is not None and (stale or "refresh" in q):
+            stale = srv.scan_started is None or time.monotonic() - srv.scan_started > SCAN_FRESH_SECONDS
+            refresh = q.get("refresh", ["0"])[-1] not in ("0", "false")
+            if result is not None and (stale or refresh):
                 srv.scan_started = time.monotonic()
                 srv.system.start_scan()
                 result = None
@@ -175,11 +208,14 @@ class Handler(BaseHTTPRequestHandler):
     def api_wifi(self, q):
         body = self._body()
         ssid, password = body.get("ssid"), body.get("password", "")
-        if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32:
+        if not _clean_text(ssid) or not 1 <= len(ssid.encode()) <= SSID_MAX_BYTES:
             raise ApiError(400, "bad_value", "Enter the network name.")
-        if not isinstance(password, str) or len(password) > 63:
+        if not _clean_text(password) or len(password) > PASSWORD_MAX:
             raise ApiError(400, "bad_value", "The password must be text of at most 63 characters.")
-        self.server.system.connect_wifi(ssid, password)
+        try:
+            self.server.system.connect_wifi(ssid, password)
+        except WifiBusy:
+            raise ApiError(409, "busy", "The clock is still trying the last network. Wait a moment.")
         return 202, {"ok": True}
 
     def api_wifi_state(self, q):
@@ -188,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_timezone(self, q):
         body = self._body()
         name, posix = body.get("name"), body.get("posix", "")
-        if not isinstance(name, str) or not isinstance(posix, str):
+        if not _clean_text(name) or not _clean_text(posix) or len(posix) > POSIX_TZ_MAX:
             raise ApiError(400, "bad_timezone", "Pick a time zone from the list.")
         try:
             self.server.controller.set_timezone(name, posix)
@@ -211,7 +247,18 @@ class Handler(BaseHTTPRequestHandler):
         return 200, {"ok": True}
 
     def api_setup_finish(self, q):
-        return 200, {"ok": True}  # the access point arrives in step 4
+        return 200, {"ok": True}  # nothing to close until the clock has its own access point
+
+
+def _clean_text(value) -> bool:
+    """Text without control characters or lone surrogates (they cannot be passed to a command)."""
+    if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 ROUTES = {

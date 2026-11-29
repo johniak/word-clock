@@ -6,28 +6,37 @@ import threading
 
 
 class Settings:
-    """Settings changed from the web page, kept in a JSON file. Missing or broken file → defaults."""
+    """Settings changed from the web page, kept in a JSON file.
 
-    def __init__(self, path: str, defaults: dict):
+    A missing or broken file gives the defaults, and so does any value that fails its check in `checks`
+    (a file edited by hand must not stop the clock from starting).
+    """
+
+    def __init__(self, path: str, defaults: dict, checks: dict | None = None):
         self.path = path
         self._lock = threading.Lock()
         self._values = dict(defaults)
         try:
             with open(path) as f:
                 stored = json.load(f)
-            if isinstance(stored, dict):
-                self._values.update(stored)
         except (OSError, ValueError):
-            pass
+            stored = None
+        if isinstance(stored, dict):
+            for key, value in stored.items():
+                check = (checks or {}).get(key)
+                if check is None or check(value):
+                    self._values[key] = value
 
     def get(self, key):
         with self._lock:
             return self._values.get(key)
 
     def update(self, **values):
+        """Saves first, so a failed write leaves the values as they were."""
         with self._lock:
-            self._values.update(values)
+            new = {**self._values, **values}
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:
-                json.dump(self._values, f, indent=2)
+                json.dump(new, f, indent=2)
             os.replace(tmp, self.path)
+            self._values = new

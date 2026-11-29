@@ -24,9 +24,11 @@ CAPABILITIES = {"wifi", "captive_portal", "timezone", "brightness", "tests", "re
 failures = []
 
 
-def call(base, method, path, body=None, raw=None, content_type="application/json"):
+def call(base, method, path, body=None, raw=None, content_type="application/json", host=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(base + path, data=data, method=method)
+    if host:
+        req.add_header("Host", host)
     if data is not None:
         req.add_header("Content-Type", content_type)
     try:
@@ -116,6 +118,15 @@ def main():
         expect(status == 415 and body.get("error") == "bad_content_type", f"text/plain POST -> {status} {body}")
         status, body = call(base, "GET", "/api/nope")
         expect(status == 404 and body.get("error") == "not_found", f"unknown api -> {status} {body}")
+        status, body = call(base, "GET", "/api/brightness")
+        expect(status == 405 and body.get("error") == "method_not_allowed", f"GET on a POST address -> {status} {body}")
+        status, body = call(base, "POST", "/api/wifi", {"ssid": "", "password": ""})
+        expect(status == 400 and body.get("error") == "bad_value", f"Wi-Fi without a name -> {status} {body}")
+        status, body = call(base, "POST", "/api/timezone", {"name": "Mars/Base", "posix": "MST7"})
+        expect(status == 400 and body.get("error") == "bad_timezone", f"unknown zone -> {status} {body}")
+        # DNS rebinding: the API only answers to the clock's own names and to IP addresses.
+        status, body = call(base, "GET", "/api/info", host="evil.example")
+        expect(status == 403 and body.get("error") == "bad_host", f"foreign Host header -> {status} {body}")
 
     def brightness():
         before = call(base, "GET", "/api/status")[1]["brightness"]
@@ -157,8 +168,6 @@ def main():
         try:
             expect(call(base, "POST", "/api/timezone", target) == (200, {"ok": True}), "set failed")
             expect(call(base, "GET", "/api/status")[1]["timezone"]["name"] == target["name"], "status did not change")
-            status, body = call(base, "POST", "/api/timezone", {"name": "Mars/Base", "posix": ""})
-            expect(status == 400 and body.get("error") == "bad_timezone", f"unknown zone -> {status} {body}")
         finally:
             call(base, "POST", "/api/timezone", before)
 

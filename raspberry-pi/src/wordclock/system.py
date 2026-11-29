@@ -10,6 +10,7 @@ import socket
 import subprocess
 import threading
 import time
+import traceback
 
 ZONEINFO = "/usr/share/zoneinfo"
 _ZONE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)*$")
@@ -60,6 +61,10 @@ def parse_nmcli_scan(text: str) -> list[dict]:
     return list(best.values())
 
 
+class WifiBusy(Exception):
+    """A Wi-Fi change is already in progress."""
+
+
 def _local_ip() -> str | None:
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -73,7 +78,7 @@ def _local_ip() -> str | None:
 
 
 class System:
-    """Interface. All methods return quickly; scans and connects run in the background."""
+    """Interface. Scans and connects run in background threads; the rest may run a short command."""
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -96,12 +101,29 @@ class System:
             if self._scan is None:
                 return
             self._scan = None
-        threading.Thread(target=self._do_scan, daemon=True).start()
+        threading.Thread(target=self._scan_safely, daemon=True).start()
 
     def connect_wifi(self, ssid: str, password: str):
+        """Raises WifiBusy while an earlier change is still running: two attempts would undo each other."""
         with self._lock:
+            if self._state["state"] == "connecting":
+                raise WifiBusy()
             self._state = {"state": "connecting", "ssid": ssid, "ip": None}
-        threading.Thread(target=self._do_connect, args=(ssid, password), daemon=True).start()
+        threading.Thread(target=self._connect_safely, args=(ssid, password), daemon=True).start()
+
+    def _scan_safely(self):
+        try:
+            self._do_scan()
+        except Exception:
+            traceback.print_exc()
+            self._set_scan([])
+
+    def _connect_safely(self, ssid, password):
+        try:
+            self._do_connect(ssid, password)
+        except Exception:
+            traceback.print_exc()
+            self._set_state("failed", ssid)
 
     def _set_scan(self, nets):
         with self._lock:
@@ -131,19 +153,23 @@ class System:
 class NmcliSystem(System):
     """Raspberry Pi OS Bookworm: NetworkManager and systemd. The service runs as root."""
 
-    STATUS_CACHE_SECONDS = 5  # the page polls every 5 s per open tab
+    # Each open page asks for the status every 5 s. The Wi-Fi signal may lag a little; the time zone
+    # only changes through set_timezone, which clears it.
+    CACHE_SECONDS = {"wifi": 15, "timezone": 600}
+    CONNECT_WAIT = 30   # seconds nmcli tries the new network
+    FALLBACK_WAIT = 20  # seconds nmcli tries to get back on the previous one
+    DHCP_SETTLE = 2     # seconds to wait for an address after joining
 
     def __init__(self):
         super().__init__()
         self._cache: dict[str, tuple[float, object]] = {}
 
     def _cached(self, key, fn):
-        now = time.monotonic()
         hit = self._cache.get(key)
-        if hit and now - hit[0] < self.STATUS_CACHE_SECONDS:
+        if hit and time.monotonic() - hit[0] < self.CACHE_SECONDS[key]:
             return hit[1]
         value = fn()
-        self._cache[key] = (now, value)
+        self._cache[key] = (time.monotonic(), value)
         return value
 
     def _run(self, *args, timeout=40) -> subprocess.CompletedProcess:
@@ -188,21 +214,22 @@ class NmcliSystem(System):
 
     def _do_connect(self, ssid, password):
         previous = self._active_wifi_connection()
-        cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+        cmd = ["nmcli", "--wait", str(self.CONNECT_WAIT), "dev", "wifi", "connect", ssid]
         if password:
             cmd += ["password", password]
         try:
-            ok = self._run(*cmd, timeout=45).returncode == 0
+            ok = self._run(*cmd, timeout=self.CONNECT_WAIT + 5).returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False
         if ok:
-            time.sleep(2)  # let DHCP settle before reporting the address
+            time.sleep(self.DHCP_SETTLE)
             self._cache.pop("wifi", None)
             self._set_state("connected", ssid, _local_ip())
             return
         if previous:
             try:
-                self._run("nmcli", "con", "up", "id", previous, timeout=45)
+                self._run("nmcli", "--wait", str(self.FALLBACK_WAIT), "con", "up", "id", previous,
+                          timeout=self.FALLBACK_WAIT + 5)
             except (OSError, subprocess.SubprocessError):
                 pass
         self._cache.pop("wifi", None)

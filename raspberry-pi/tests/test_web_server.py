@@ -1,4 +1,6 @@
+import contextlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -13,7 +15,7 @@ import helpers  # noqa: F401
 from clock_controller import ClockController
 from clock_display_hal import FakeDisplayHAL
 from settings import Settings
-from system import FakeSystem
+from system import FakeSystem, WifiBusy
 from web_server import make_server
 from word_clock import WordClock
 
@@ -117,6 +119,7 @@ class WebServerTest(unittest.TestCase):
             time.sleep(0.02)
             body = self.api("GET", "/api/wifi/scan")[1]
         self.assertEqual(body["status"], "done")
+        self.assertTrue(body["networks"])
         self.assertTrue(all({"ssid", "rssi", "secure"} <= set(n) for n in body["networks"]))
 
     def test_wifi_connect_and_state(self):
@@ -160,7 +163,7 @@ class WebServerTest(unittest.TestCase):
                 self.assertEqual(json.loads(e.read())["error"], "bad_content_type")
         self.assertNotEqual(self.api("GET", "/api/status")[1]["brightness"], 20)
 
-    def test_keep_alive_after_post_with_unread_body(self):
+    def test_keep_alive_after_a_post(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
             conn.request("POST", "/api/setup/finish", body=b"{}", headers={"Content-Type": "application/json"})
@@ -176,7 +179,7 @@ class WebServerTest(unittest.TestCase):
 
     def test_negative_content_length(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
-            s.sendall(b"POST /api/brightness HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+            s.sendall(b"POST /api/brightness HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
                       b"Content-Length: -1\r\nConnection: close\r\n\r\n")
             data = s.recv(4096)
         self.assertEqual(int(data.split(b" ", 2)[1]), 400)
@@ -186,6 +189,59 @@ class WebServerTest(unittest.TestCase):
             status, data = self.raw_get(path)
             self.assertEqual(status, 404, path)
             self.assertNotIn(b"secret", data.split(b"\r\n\r\n", 1)[-1])
+
+
+    def raw(self, request: bytes) -> int:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+            s.sendall(request)
+            data = s.recv(4096)
+        return int(data.split(b" ", 2)[1])
+
+    def test_server_error_is_logged(self):
+        original = self.ctl.status
+        self.ctl.status = lambda: 1 / 0
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                status, body = self.api("GET", "/api/status")
+        finally:
+            self.ctl.status = original
+        self.assertEqual((status, body["error"]), (500, "internal"))
+        self.assertIn("ZeroDivisionError", err.getvalue())
+
+    def test_second_wifi_change_while_one_runs_is_refused(self):
+        original = self.system.connect_wifi
+        def busy(ssid, password):
+            raise WifiBusy()
+        self.system.connect_wifi = busy
+        try:
+            status, body = self.api("POST", "/api/wifi", {"ssid": "Kowalscy", "password": "correct-horse"})
+        finally:
+            self.system.connect_wifi = original
+        self.assertEqual((status, body["error"]), (409, "busy"))
+
+    def test_wifi_name_or_password_with_control_characters(self):
+        for body in ({"ssid": "Ho\u0000me", "password": "correct-horse"},
+                     {"ssid": "Home", "password": "correct\nhorse"},
+                     {"ssid": "Home\ud800", "password": "correct-horse"}):
+            status, data = self.api("POST", "/api/wifi", raw=json.dumps(body).encode())
+            self.assertEqual((status, data["error"]), (400, "bad_value"), body)
+
+    def test_api_refuses_foreign_host_names(self):
+        # DNS rebinding: a page on evil.example resolves its own name to the clock's address.
+        status = self.raw(b"GET /api/status HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n")
+        self.assertEqual(status, 403)
+        for host in (b"localhost", b"wordclock-dev.local:8080", b"wordclock-dev", b"192.168.1.42", b"[::1]:80"):
+            status = self.raw(b"GET /api/info HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n")
+            self.assertEqual(status, 200, host)
+
+    def test_nul_in_path_is_not_found(self):
+        self.assertEqual(self.raw_get("/%00")[0], 404)
+
+    def test_chunked_body_is_refused(self):
+        status = self.raw(b"POST /api/brightness HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                          b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n9\r\n{\"value\":9}\r\n0\r\n\r\n")
+        self.assertEqual(status, 411)
 
 
 if __name__ == "__main__":

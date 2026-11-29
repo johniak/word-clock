@@ -85,6 +85,18 @@ class ClockControllerTest(unittest.TestCase):
         self.assertEqual(self.settings.get("timezone")["name"], "Europe/Lisbon")
 
 
+class LedTestPowerTest(unittest.TestCase):
+    def test_full_face_frames_stay_dim(self):
+        # 132 LEDs at full white would draw several amps from a USB-powered board.
+        hal = FakeDisplayHAL()
+        settings = Settings(os.path.join(tempfile.mkdtemp(), "s.json"), {"brightness": 100, "timezone": None})
+        ctl = ClockController(hal, WordClock(hal, None), settings, FakeSystem(delay=0))
+        frames = list(ctl._test_leds())
+        self.assertTrue(frames)
+        for i in range(hal.NUM_LEDS):
+            self.assertLessEqual(max(hal.pixels[i]), 40)
+
+
 class FlakyWordClock(WordClock):
     """Fails the first few times, like a broken GIF at the top of the hour."""
 
