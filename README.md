@@ -11,24 +11,50 @@ You can find printing models on https://makerworld.com/en/models/686196#profileI
 ![Word Clock demo](wordclock.jpg)
 ## Directory Structure
 ```
-word-clock-main/
+word-clock/
 ├── .gitignore
 ├── README.md
+├── VERSION
+├── docs/
 ├── esp/
 │   └── wordclock/
-└── raspberry-pi/
-    ├── heart_art_small.gif
-    ├── install.sh
-    ├── requirements.txt
-    ├── src/
-    │   └── wordclock/
-    │       ├── __init__.py
-    │       ├── clock_display_hal.py
-    │       ├── gif.py
-    │       ├── main.py
-    │       └── word_clock.py
-    └── sync.sh
+├── raspberry-pi/
+│   ├── heart_art_small.gif
+│   ├── install.sh
+│   ├── requirements.txt
+│   ├── src/
+│   │   └── wordclock/
+│   │       ├── __init__.py
+│   │       ├── clock_controller.py
+│   │       ├── clock_display_hal.py
+│   │       ├── gif.py
+│   │       ├── main.py
+│   │       ├── settings.py
+│   │       ├── system.py
+│   │       ├── web_server.py
+│   │       └── word_clock.py
+│   ├── sync.sh
+│   └── tests/
+├── tools/
+│   ├── api_contract_test.py
+│   └── gen_timezones.py
+└── web/
 ```
+
+## Web interface
+
+The clock has its own web page. Open it from any phone or computer on the same network to:
+
+- see the face as the clock shows it right now,
+- change the Wi‑Fi and the time zone,
+- set the brightness,
+- test every LED, every word and the hourly animation.
+
+The page is the same on the Raspberry Pi and the ESP32: one set of files in [`web/`](web/) and one JSON API that both clocks answer. The Raspberry Pi version is available now. The ESP32 version and the first setup through the clock's own Wi‑Fi network are coming next.
+
+To try the page without a clock, open `web/index.html` in a browser, or run the Raspberry Pi code on your computer with `--dev` (see [Raspberry Pi installation](docs/installation_raspberry.md#development-without-a-raspberry-pi)). `tools/api_contract_test.py` checks that a clock answers the API the way the page expects.
+
+The idea of configuring the clock from a web page comes from [bmellink's fork](https://github.com/bmellink/word-clock) (see [#11](https://github.com/johniak/word-clock/issues/11)). Thank you!
 
 ## Setup Instructions
 

@@ -43,3 +43,20 @@
     ```bash
     ./install.sh
     ```
+
+## Web interface
+
+Once the service runs, open `http://<hostname>.local` (or the Pi's IP address) in a browser on the same network. From there you can change the Wi‑Fi, the time zone (it sets the time zone of the whole Pi) and the brightness, and test the LEDs.
+
+Settings changed on the page are saved in `/etc/wordclock.json`. The `--brightness` option only sets the brightness the clock starts with before anything is changed on the page.
+
+## Development without a Raspberry Pi
+
+You can run the clock and its web interface on any computer with Python 3.9 or newer. It uses a pretend LED panel and pretend Wi‑Fi, and doesn't change anything on your computer:
+
+```bash
+cd raspberry-pi/src/wordclock
+python3 main.py --dev --gif ../../heart_art_small.gif
+```
+
+Then open http://localhost:8080. Run the tests with `python3 -m unittest discover -s raspberry-pi/tests` from the repository root, and check the API with `python3 tools/api_contract_test.py http://localhost:8080 --write`.
