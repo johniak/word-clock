@@ -38,7 +38,8 @@
         <div><dt>Network</dt><dd id="wifi-ssid"></dd></div>
         <div><dt>Address</dt><dd id="wifi-ip"></dd></div>
       </dl>
-      <button class="btn" data-open="dlg-wifi">Change network</button>
+      <button class="btn" data-open="dlg-wifi" data-cap="wifi">Change network</button>
+      <p class="hint" data-nocap="wifi" hidden>This clock's Wi‑Fi can't be changed from this page.</p>
       <p class="hint" data-cap="reset_button">To start over, hold the <kbd>BOOT</kbd> button on the board for 3 seconds. The clock forgets its Wi‑Fi and opens its own setup network.</p>
     </section>
 
@@ -123,6 +124,7 @@
     </button>
   </div>
   <div class="zonepicker" data-picker="dialog"></div>
+  <p class="form-error" id="tz-error" role="alert" hidden></p>
   <button class="btn btn-lit sheet-action" id="tz-save">Save time zone</button>
 </dialog>
 

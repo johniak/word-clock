@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 import helpers  # noqa: F401
+import web_server
 from clock_controller import ClockController
 from clock_display_hal import FakeDisplayHAL
 from settings import Settings
@@ -68,7 +69,7 @@ class WebServerTest(unittest.TestCase):
     def raw_get(self, path):
         """Send the path exactly as written (urllib would normalise '..')."""
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
-            s.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+            s.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".encode())
             data = b""
             while chunk := s.recv(4096):
                 data += chunk
@@ -123,7 +124,7 @@ class WebServerTest(unittest.TestCase):
         self.assertTrue(all({"ssid", "rssi", "secure"} <= set(n) for n in body["networks"]))
 
     def test_wifi_connect_and_state(self):
-        status, body = self.api("POST", "/api/wifi", {"ssid": "Kowalscy", "password": "abc"})
+        status, body = self.api("POST", "/api/wifi", {"ssid": "Kowalscy", "password": "wrong-password"})
         self.assertEqual((status, body), (202, {"ok": True}))
         end = time.time() + 3
         state = {}
@@ -190,12 +191,18 @@ class WebServerTest(unittest.TestCase):
             self.assertEqual(status, 404, path)
             self.assertNotIn(b"secret", data.split(b"\r\n\r\n", 1)[-1])
 
-
     def raw(self, request: bytes) -> int:
+        return self.raw_response(request)[0]
+
+    def raw_response(self, request: bytes):
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
             s.sendall(request)
-            data = s.recv(4096)
-        return int(data.split(b" ", 2)[1])
+            data = b""
+            while chunk := s.recv(4096):
+                data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        headers = dict(line.split(": ", 1) for line in head.decode().split("\r\n")[1:])
+        return int(data.split(b" ", 2)[1]), headers, body
 
     def test_server_error_is_logged(self):
         original = self.ctl.status
@@ -242,6 +249,62 @@ class WebServerTest(unittest.TestCase):
         status = self.raw(b"POST /api/brightness HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
                           b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n9\r\n{\"value\":9}\r\n0\r\n\r\n")
         self.assertEqual(status, 411)
+
+    def test_foreign_host_page_is_sent_to_the_clock_address(self):
+        # A captive portal (or a router name like clock.fritz.box) opens the page under a name the API refuses
+        for path in (b"/", b"/hotspot-detect.html"):
+            status, headers, _ = self.raw_response(b"GET " + path + b" HTTP/1.1\r\nHost: captive.apple.com\r\nConnection: close\r\n\r\n")
+            self.assertEqual(status, 302, path)
+            self.assertEqual(headers["Location"], f"http://127.0.0.1:{self.port}/")
+
+    def test_bad_host_message_names_the_working_address(self):
+        status, _, body = self.raw_response(b"GET /api/info HTTP/1.1\r\nHost: clock.fritz.box\r\nConnection: close\r\n\r\n")
+        self.assertEqual(status, 403)
+        self.assertIn(f"http://127.0.0.1:{self.port}/", json.loads(body)["message"])
+
+    def test_host_with_trailing_dot(self):
+        status = self.raw(b"GET /api/info HTTP/1.1\r\nHost: wordclock-dev.local.\r\nConnection: close\r\n\r\n")
+        self.assertEqual(status, 200)
+
+    def test_other_methods_answer_in_json(self):
+        for method in ("PUT", "DELETE", "OPTIONS", "PATCH"):
+            status, headers, body = self.raw_response(method.encode() + b" /api/info HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            self.assertEqual(status, 405, method)
+            self.assertEqual(json.loads(body)["error"], "method_not_allowed", method)
+
+    def test_body_shorter_than_its_length(self):
+        old = web_server.BODY_SECONDS
+        web_server.BODY_SECONDS = 0.3
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                status, _, body = self.raw_response(b"POST /api/brightness HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                                                    b"Content-Length: 40\r\n\r\n{\"value\"")
+        finally:
+            web_server.BODY_SECONDS = old
+        self.assertEqual((status, json.loads(body)["error"]), (400, "bad_json"))
+        self.assertEqual(err.getvalue(), "")
+
+    def test_wifi_password_too_short(self):
+        status, body = self.api("POST", "/api/wifi", {"ssid": "Kowalscy", "password": "1234567"})
+        self.assertEqual((status, body["error"]), (400, "bad_value"))
+
+    def test_scan_slower_than_the_fresh_window_is_still_delivered(self):
+        old_fresh, old_scan = web_server.SCAN_FRESH_SECONDS, self.system._do_scan
+        web_server.SCAN_FRESH_SECONDS = 0.2
+        def slow():
+            time.sleep(0.4)
+            self.system._set_scan([{"ssid": "Slow", "rssi": -50, "secure": True}])
+        self.system._do_scan = slow
+        try:
+            body = self.api("GET", "/api/wifi/scan?refresh=1")[1]
+            end = time.time() + 3
+            while body["status"] != "done" and time.time() < end:
+                time.sleep(0.05)
+                body = self.api("GET", "/api/wifi/scan")[1]
+        finally:
+            web_server.SCAN_FRESH_SECONDS, self.system._do_scan = old_fresh, old_scan
+        self.assertEqual(body["status"], "done")
 
 
 if __name__ == "__main__":

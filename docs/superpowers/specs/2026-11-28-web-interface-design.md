@@ -46,21 +46,23 @@ The idea of a setup web page comes from bmellink's fork (issue #11). We do not m
 
 All JSON. Errors: HTTP 4xx/5xx with `{"error": "<code>", "message": "<human text>"}`.
 
-Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB and must have a `Content-Length`.
+Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB and must have a `Content-Length`; a body that stops arriving short of it gets `400 bad_json` after a few seconds. Methods other than GET, HEAD and POST get `405 method_not_allowed` in JSON.
 
-The API answers only when the `Host` header is an IP address, `localhost`, the clock's hostname or `<hostname>.local` (any port); anything else gets `403 bad_host`. Without this, DNS rebinding would let a website on another name reach the clock as if it were the same site. Static files are served for any `Host`, so a captive portal can still show the page.
+The API answers only when the `Host` header is an IP address, `localhost`, the clock's hostname or `<hostname>.local` (any port); anything else gets `403 bad_host`, with a message that names the address that works (`Open the clock at http://<ip>/`). A trailing dot on the name is ignored. Without this, DNS rebinding would let a website on another name reach the clock as if it were the same site.
 
-Error codes (`tools/api_contract_test.py` checks them, so both clocks must use exactly these):
+A GET for a page (not `/api/`) with any other `Host` is answered `302` to `http://<the address the request came in on>/`. That is what makes the captive portal work: the phone's check for `captive.apple.com` or `connectivitycheck.gstatic.com` lands on the clock's IP, where the API answers. It also covers router names such as `clock.fritz.box`.
+
+Error codes. Both clocks must use exactly these; `tools/api_contract_test.py` checks every one it can provoke without changing Wi‑Fi or waiting out a timeout (all but `busy`, `length_required`, `internal` and the cut-short body):
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `bad_json` | body is not a JSON object, or `Content-Length` is not a number or is negative |
-| 400 | `bad_value` | Wi‑Fi name/password or brightness out of range, wrong type, or containing control characters |
-| 400 | `bad_timezone` | unknown zone name, or `posix` longer than 64 characters |
+| 400 | `bad_json` | body is not a JSON object, `Content-Length` is not a number or is negative, or the body is cut short |
+| 400 | `bad_value` | Wi‑Fi `ssid` not 1–32 bytes of UTF‑8, `password` neither empty (open network) nor 8–63 characters, brightness not a whole number 5–100, a wrong type, or control characters in any text |
+| 400 | `bad_timezone` | a zone the clock can't use: on the Pi, a `name` not in its zone database; on the ESP32, a `posix` string it can't parse. Either clock also refuses a `posix` longer than 64 characters |
 | 400 | `bad_test` | unknown test name |
 | 403 | `bad_host` | see above |
 | 404 | `not_found` | no such `/api/` address |
-| 405 | `method_not_allowed` | the address exists but takes the other method |
+| 405 | `method_not_allowed` | the address exists but takes the other method, or the method is not GET, HEAD or POST |
 | 409 | `busy` | `POST /api/wifi` while the previous change is still `connecting` |
 | 411 | `length_required` | chunked body |
 | 413 | `too_large` | body over 4 KB |
@@ -72,6 +74,8 @@ GET  /api/info
   -> { platform: "esp32"|"rpi", board, hostname, ap_ssid, version,
        capabilities: [ "wifi", "captive_portal", "timezone", "brightness", "tests", "reset_button" ],
        mode: "normal"|"setup" }
+  # The page hides what a clock doesn't list: no "wifi" means no Change network button (a Pi without
+  # NetworkManager), no "reset_button" means no hint about the BOOT button.
 
 GET  /api/status
   -> { wifi: { ssid, ip, rssi },            # rssi in dBm, null if unknown

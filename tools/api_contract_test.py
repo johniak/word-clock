@@ -24,7 +24,15 @@ CAPABILITIES = {"wifi", "captive_portal", "timezone", "brightness", "tests", "re
 failures = []
 
 
-def call(base, method, path, body=None, raw=None, content_type="application/json", host=None):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+no_redirect = urllib.request.build_opener(NoRedirect)
+
+
+def call(base, method, path, body=None, raw=None, content_type="application/json", host=None, with_headers=False):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(base + path, data=data, method=method)
     if host:
@@ -32,15 +40,16 @@ def call(base, method, path, body=None, raw=None, content_type="application/json
     if data is not None:
         req.add_header("Content-Type", content_type)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, json.loads(r.read() or b"null")
+        with no_redirect.open(req, timeout=10) as r:
+            status, headers, text = r.status, r.headers, r.read()
     except urllib.error.HTTPError as e:
         with e:
-            text = e.read()
-        try:
-            return e.code, json.loads(text)
-        except ValueError:
-            return e.code, text
+            status, headers, text = e.code, e.headers, e.read()
+    try:
+        parsed = json.loads(text or b"null")
+    except ValueError:
+        parsed = text
+    return (status, parsed, headers) if with_headers else (status, parsed)
 
 
 def check(name, fn):
@@ -122,11 +131,23 @@ def main():
         expect(status == 405 and body.get("error") == "method_not_allowed", f"GET on a POST address -> {status} {body}")
         status, body = call(base, "POST", "/api/wifi", {"ssid": "", "password": ""})
         expect(status == 400 and body.get("error") == "bad_value", f"Wi-Fi without a name -> {status} {body}")
-        status, body = call(base, "POST", "/api/timezone", {"name": "Mars/Base", "posix": "MST7"})
+        # Invalid for both clocks: the Pi checks the name, the ESP32 the POSIX string
+        status, body = call(base, "POST", "/api/timezone", {"name": "Mars/Base", "posix": "not a zone"})
         expect(status == 400 and body.get("error") == "bad_timezone", f"unknown zone -> {status} {body}")
         # DNS rebinding: the API only answers to the clock's own names and to IP addresses.
         status, body = call(base, "GET", "/api/info", host="evil.example")
         expect(status == 403 and body.get("error") == "bad_host", f"foreign Host header -> {status} {body}")
+        status, body = call(base, "POST", "/api/brightness", raw=b'{"value": 20, "pad": "' + b"x" * 5000 + b'"}')
+        expect(status == 413 and body.get("error") == "too_large", f"body over 4 KB -> {status} {body}")
+        status, body = call(base, "PUT", "/api/brightness", {"value": 20})
+        expect(status == 405 and body.get("error") == "method_not_allowed", f"PUT -> {status} {body}")
+
+    def captive_redirect():
+        # A page asked for under a foreign name goes to the clock's own address, where the API answers
+        status, _, headers = call(base, "GET", "/", host="captive.apple.com", with_headers=True)
+        location = headers.get("Location") or ""
+        expect(status == 302 and location.startswith("http://") and "captive.apple.com" not in location,
+               f"foreign Host on / -> {status} Location {location!r}")
 
     def brightness():
         before = call(base, "GET", "/api/status")[1]["brightness"]
@@ -174,6 +195,7 @@ def main():
     check("GET /api/info", info)
     check("GET /api/status", status_shape)
     check("errors are JSON with a code and a message", errors)
+    check("a page under a foreign name is sent to the clock's address", captive_redirect)
     check("brightness round trip", brightness)
     check("Wi-Fi scan", scan)
     check("GET /api/wifi/state", wifi_state)

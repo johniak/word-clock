@@ -93,6 +93,7 @@ def main():
         server = None
     if server:
         threading.Thread(target=server.serve_forever, name="web", daemon=True).start()
+        port = server.server_address[1]
         print(f"Web interface: http://{system.hostname()}.local{'' if port == 80 else ':' + str(port)}/", flush=True)
 
     stop = threading.Event()

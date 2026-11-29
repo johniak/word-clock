@@ -9,6 +9,7 @@ import json
 import mimetypes
 import os
 import posixpath
+import socket
 import sys
 import threading
 import time
@@ -19,8 +20,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from system import WifiBusy
 
 MAX_BODY = 4096
+BODY_SECONDS = 5  # a body that stops arriving gets a 400 after this long
 SCAN_FRESH_SECONDS = 15
 SSID_MAX_BYTES = 32
+PASSWORD_MIN = 8
 PASSWORD_MAX = 63
 POSIX_TZ_MAX = 64
 
@@ -51,6 +54,7 @@ class ClockServer(ThreadingHTTPServer):
         self.info = info
         self.scan_lock = threading.Lock()
         self.scan_started: float | None = None
+        self.scan_seen_done: float | None = None  # when this scan's result was first seen
         super().__init__(address, Handler)
 
 
@@ -92,7 +96,18 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_BODY:
             self.close_connection = True
             raise ApiError(413, "too_large", "The request body is too large.")
-        self._raw = self.rfile.read(length) if length else b""
+        if not length:
+            return
+        self.connection.settimeout(BODY_SECONDS)
+        try:
+            self._raw = self.rfile.read(length)
+        except socket.timeout:
+            self._raw = b""
+        finally:
+            self.connection.settimeout(self.timeout)
+        if len(self._raw) < length:
+            self.close_connection = True
+            raise ApiError(400, "bad_json", "The request body was cut short.")
 
     def _body(self) -> dict:
         try:
@@ -112,6 +127,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch("POST")
 
+    def _refuse_method(self):
+        self.close_connection = True  # the body, if any, was not read
+        self._json(405, {"error": "method_not_allowed", "message": "This address does not take that request."})
+
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _refuse_method
+
+    def _own_address(self) -> str:
+        """The address this request came in on, which works whatever name the browser used."""
+        ip = self.connection.getsockname()[0]
+        if ip.startswith("::ffff:"):
+            ip = ip[7:]
+        host = f"[{ip}]" if ":" in ip else ip
+        port = self.server.server_address[1]
+        return f"http://{host}/" if port == 80 else f"http://{host}:{port}/"
+
     def _host_allowed(self) -> bool:
         """Only names that really point at this clock. Stops DNS rebinding: a page on another site that
         points its own name at the clock's address would otherwise count as the same site."""
@@ -120,6 +150,7 @@ class Handler(BaseHTTPRequestHandler):
             host = host[1:host.find("]")] if "]" in host else ""
         elif host.count(":") == 1:
             host = host.split(":")[0]
+        host = host.rstrip(".")
         name = self.server.info.get("hostname", "").lower()
         if host in ("localhost", name, name + ".local"):
             return True
@@ -136,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if not self._host_allowed():
                     self.close_connection = True
-                    raise ApiError(403, "bad_host", "Open the clock by its own name or address.")
+                    raise ApiError(403, "bad_host", f"Open the clock at {self._own_address()}")
                 if method == "POST":
                     self._read_raw_body()
                     # A page on another site can POST text/plain without asking first; requiring JSON makes
@@ -160,6 +191,16 @@ class Handler(BaseHTTPRequestHandler):
         if method != "GET":
             self.close_connection = True  # the body was not read
             self._json(405, {"error": "method_not_allowed", "message": "Only GET works here."})
+            return
+        if not self._host_allowed():
+            # Captive portals and names like clock.fritz.box: the page would load but its API calls would be
+            # refused, so send the browser to the address that works.
+            self.close_connection = True
+            self.send_response(302)
+            self.send_header("Location", self._own_address())
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             return
         self._static(url.path)
 
@@ -195,10 +236,15 @@ class Handler(BaseHTTPRequestHandler):
         srv = self.server
         with srv.scan_lock:
             result = srv.system.scan_result()
-            stale = srv.scan_started is None or time.monotonic() - srv.scan_started > SCAN_FRESH_SECONDS
+            now = time.monotonic()
+            if result is not None and srv.scan_seen_done is None:
+                srv.scan_seen_done = now
+            # Freshness counts from when the result arrived, so a scan slower than the window still gets delivered
             refresh = q.get("refresh", ["0"])[-1] not in ("0", "false")
-            if result is not None and (stale or refresh):
-                srv.scan_started = time.monotonic()
+            if result is not None and (refresh or srv.scan_started is None
+                                       or now - srv.scan_seen_done > SCAN_FRESH_SECONDS):
+                srv.scan_started = now
+                srv.scan_seen_done = None
                 srv.system.start_scan()
                 result = None
         if result is None:
@@ -210,8 +256,8 @@ class Handler(BaseHTTPRequestHandler):
         ssid, password = body.get("ssid"), body.get("password", "")
         if not _clean_text(ssid) or not 1 <= len(ssid.encode()) <= SSID_MAX_BYTES:
             raise ApiError(400, "bad_value", "Enter the network name.")
-        if not _clean_text(password) or len(password) > PASSWORD_MAX:
-            raise ApiError(400, "bad_value", "The password must be text of at most 63 characters.")
+        if not _clean_text(password) or not (password == "" or PASSWORD_MIN <= len(password) <= PASSWORD_MAX):
+            raise ApiError(400, "bad_value", "The password must be empty (open network) or 8 to 63 characters.")
         try:
             self.server.system.connect_wifi(ssid, password)
         except WifiBusy:

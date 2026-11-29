@@ -184,8 +184,8 @@ class ClockController:
         hal.clear_pixels(show=False)
         for i in range(hal.NUM_LEDS):
             hal.pixels[i] = colors[(i // hal.WIDTH) % 3]
-            if i >= 12:
-                hal.pixels[i - 12] = OFF
+            if i >= hal.WIDTH:
+                hal.pixels[i - hal.WIDTH] = OFF
             hal.show()
             yield 0.016
         for color in (RED, GREEN, BLUE, WHITE):

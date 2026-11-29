@@ -86,6 +86,7 @@
     async saveWifi({ ssid, password }) {
       await wait(150);
       if (!ssid) return fail(400, "bad_value", "Enter the network name.");
+      if (password && (password.length < 8 || password.length > 63)) return fail(400, "bad_value", "The password must be empty (open network) or 8 to 63 characters.");
       if (state.wifiState.state === "connecting") return fail(409, "busy", "The clock is still trying the last network. Wait a moment.");
       state.wifiState = { state: "connecting", ssid, ip: null };
       const known = NETWORKS.find((n) => n.ssid === ssid);

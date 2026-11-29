@@ -9,6 +9,8 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
   const POLL_MS = 5000;
+  const TEST_POLL_MS = 1000;   // while the clock reports a test, so its end shows up quickly
+  const LOAD_RETRY_MS = 4000;
 
   /* ------------------------------------------------------------------ */
   /* Face layout: same letters and words as the device                    */
@@ -191,6 +193,13 @@
   };
 
   const readout = $("#readout");
+  // The readout is a live region: write it only when the words change, or a screen reader repeats it every poll
+  let readoutHtml = "";
+  function setReadout(html) {
+    if (html === readoutHtml) return;
+    readoutHtml = html;
+    readout.innerHTML = html;
+  }
   const resumeBtn = $("#resume");
 
   const isNormal = () => app.info && app.info.mode === "normal";
@@ -205,11 +214,11 @@
     $$(".btn.test").forEach((b) => b.classList.toggle("running", b.dataset.test === remote));
     resumeBtn.hidden = !remote;
     grid.setAttribute("aria-label", sentence(ids));
-    readout.innerHTML = app.offline
+    setReadout(app.offline
       ? "The clock isn't answering. Trying again…"
       : remote
         ? esc(TEST_LABEL[remote] || "Running a test")
-        : `<strong>${esc(app.status.time)}</strong> in ${esc(cityOf(app.tz))}`;
+        : `<strong>${esc(app.status.time)}</strong> in ${esc(cityOf(app.tz))}`);
     if (key === app.faceKey && !animate) return;
     app.faceKey = key;
     clearFace();
@@ -237,7 +246,12 @@
       app.offline = true;
     }
     renderFace({ animate });
+    clearTimeout(testPoll);
+    if (app.status?.test && !app.offline && !app.testing) {
+      testPoll = setTimeout(() => { if (!document.hidden && isNormal() && !app.testing) refreshStatus(); }, TEST_POLL_MS);
+    }
   }
+  let testPoll;
 
   setInterval(() => {
     if (document.hidden || !isNormal() || app.testing) return;
@@ -353,7 +367,7 @@
         if (t.cancelled) return;
         clearFace();
         lightWord(id, randomColor());
-        readout.textContent = `${TEST_LABEL.words}: ${WORDS[id][3]}`;
+        setReadout(esc(`${TEST_LABEL.words}: ${WORDS[id][3]}`));
         await wait(420);
       }
     },
@@ -380,7 +394,7 @@
     const t = { name, cancelled: false };
     app.testing = t;
     $$(".btn.test").forEach((b) => b.classList.toggle("running", b === btn));
-    readout.textContent = TEST_LABEL[name];
+    setReadout(esc(TEST_LABEL[name]));
     resumeBtn.hidden = false;
     await TESTS[name](t);
     if (app.testing === t) endTest();
@@ -483,7 +497,7 @@
         nets = await scanNetworks();
       } catch (e) {
         nets = [];
-        root.innerHTML = `<p class="form-error">${esc(e.message)}</p><button type="button" class="link-btn" data-rescan>Search again</button>`;
+        root.innerHTML = `<p class="form-error" role="alert">${esc(e.message)}</p><button type="button" class="link-btn" data-rescan>Search again</button>`;
         $("[data-rescan]", root).addEventListener("click", scan);
         return;
       }
@@ -504,7 +518,7 @@
               <button type="button" class="reveal-btn" aria-pressed="false">Show</button>
             </div>
           </div>` : `<p class="hint">${esc(net.ssid)} is an open network. Anyone nearby can see what the clock sends.</p>`}
-          <p class="form-error" hidden></p>
+          <p class="form-error" role="alert" hidden></p>
           <button class="btn btn-lit" type="submit">${action}</button>
         </form>`;
     }
@@ -689,6 +703,7 @@
     $("#about-platform").textContent = info.board;
     $("#about-version").textContent = info.version;
     $$("[data-cap]").forEach((el) => (el.hidden = !info.capabilities.includes(el.dataset.cap)));
+    $$("[data-nocap]").forEach((el) => (el.hidden = info.capabilities.includes(el.dataset.nocap)));
     fillTimezone();
     fillLive();
   }
@@ -707,12 +722,14 @@
 
   const dlgTz = $("#dlg-tz");
   const tzSave = $("#tz-save");
-  const dialogZones = zonePicker($('.zonepicker[data-picker="dialog"]'), app.tz, (v) => { tzSave.disabled = !v; });
-  dlgTz.addEventListener("opened", () => dialogZones.reset(app.tz));
+  const tzError = $("#tz-error");
+  const dialogZones = zonePicker($('.zonepicker[data-picker="dialog"]'), app.tz, (v) => { tzSave.disabled = !v; tzError.hidden = true; });
+  dlgTz.addEventListener("opened", () => { tzError.hidden = true; dialogZones.reset(app.tz); });
   tzSave.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const name = dialogZones.value;
-    if (!name) return;
+    if (!name || btn.classList.contains("busy")) return;
+    tzError.hidden = true;
     btn.classList.add("busy");
     try {
       await api.saveTimezone({ name, posix: posixOf(name) });
@@ -723,7 +740,9 @@
       app.faceKey = "";
       await refreshStatus({ animate: true });
     } catch (err) {
-      toast(err.message, true);
+      // The toast would sit under the open dialog, so the error goes inside it
+      tzError.textContent = err.message;
+      tzError.hidden = false;
     } finally {
       btn.classList.remove("busy");
     }
@@ -740,7 +759,7 @@
     lightWord("IT", "var(--led-white)");
     lightWord("IS", "var(--led-white)");
     grid.setAttribute("aria-label", "It is");
-    readout.innerHTML = `You're on the clock's own network, <strong>${esc(app.info.ap_ssid)}</strong>`;
+    setReadout(`You're on the clock's own network, <strong>${esc(app.info.ap_ssid)}</strong>`);
     $("#setup-net").innerHTML = `Connected to the clock's network <strong>${esc(app.info.ap_ssid)}</strong>.`;
   }
 
@@ -765,7 +784,7 @@
     const box = $("#setup-finish");
     box.innerHTML = `
       <div class="finish">
-        ${errorText ? `<p class="form-error">${esc(errorText)}</p>` : ""}
+        ${errorText ? `<p class="form-error" role="alert">${esc(errorText)}</p>` : ""}
         <p>The clock will join <strong>${esc(setup.wifi.ssid)}</strong> and show the time for <strong>${esc(cityOf(setup.tz))}</strong>.</p>
         <button class="btn btn-lit" id="setup-go">Save and connect</button>
       </div>`;
@@ -839,7 +858,9 @@
   /* Boot                                                                 */
   /* ------------------------------------------------------------------ */
 
+  let loadRetry;
   async function load() {
+    clearTimeout(loadRetry);
     if (app.testing) app.testing.cancelled = true;
     app.testing = null;
     $$(".btn.test").forEach((b) => b.classList.remove("running"));
@@ -847,7 +868,8 @@
     try {
       [app.info, app.status] = await Promise.all([api.info(), api.status()]);
     } catch (e) {
-      readout.textContent = e.message;
+      setReadout(`${esc(e.message)} Trying again…`);
+      loadRetry = setTimeout(load, LOAD_RETRY_MS);  // the clock may be busy for a moment or still joining Wi‑Fi
       return;
     }
     app.tz = app.status.timezone.name || app.tz;
@@ -868,7 +890,7 @@
     try {
       await api.ready;
     } catch (e) {
-      readout.textContent = "The page couldn't start. Reload it.";
+      setReadout("The page couldn't start. Reload it.");
       return;
     }
     const proto = $(".proto");

@@ -380,13 +380,14 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 
 .net-btn {
   appearance: none; width: 100%;
-  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px;
   background: transparent; border: 0; color: var(--text);
   font: 400 1rem var(--font-ui); text-align: left;
   padding: 14px 6px; min-height: 52px; cursor: pointer;
   border-radius: 8px;
   transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
+.net-name { overflow-wrap: anywhere; }
 .net-btn .lock { color: var(--text-dim); }
 .net.current .net-name::after { content: "Connected"; margin-left: 10px; font-size: 0.8125rem; color: var(--ok); }
 .net.selected .net-btn { color: var(--lit); text-shadow: 0 0 10px rgba(246, 246, 239, 0.4); }
@@ -553,6 +554,11 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 10px; vertical-align: 0.1em; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .toast.bad::before { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+@media (max-width: 899px) {
+  /* left: 50% would cap a long message at half the screen */
+  .toast { left: 16px; right: 16px; width: fit-content; margin-inline: auto; transform: translateY(16px); border-radius: 14px; }
+  .toast.show { transform: none; }
+}
 
 /* ---------- Prototype controls (not part of the product) ---------- */
 
@@ -599,6 +605,7 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 /* ---------- Touch: a finger needs a bigger target than a mouse pointer ---------- */
 
 @media (pointer: coarse) {
+  input[type="range"] { height: 44px; }
   .link-btn { min-height: 44px; }
   .zone-btn { min-height: 48px; }
   .icon-btn { width: 44px; height: 44px; }
