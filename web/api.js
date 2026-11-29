@@ -28,15 +28,22 @@
       opts.body = JSON.stringify(body);
     }
     let res;
+    let data = null;
     try {
       res = await fetch(path, opts);
+      try {
+        data = await res.json();
+      } catch (e) {
+        if (controller.signal.aborted) throw e;  // timed out while reading; otherwise the body is not JSON
+      }
     } catch (e) {
       throw new ApiError(0, "offline", "The clock isn't answering. Check that this device is on the same network as the clock.");
     } finally {
       clearTimeout(timer);
     }
-    let data = null;
-    try { data = await res.json(); } catch (e) { /* empty or not JSON */ }
+    if (res.ok && data === null) {
+      throw new ApiError(res.status, "bad_answer", "The clock sent an answer this page can't read. Reload the page.");
+    }
     if (!res.ok) {
       throw new ApiError(res.status, (data && data.error) || "http_" + res.status, (data && data.message) || `The clock answered with an error (${res.status}).`);
     }

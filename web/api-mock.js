@@ -1,6 +1,6 @@
 /*
  * Pretend clock for designing the page without hardware. Loaded by api.js when the page is
- * opened from a file or with ?mock. Same calls and answers as the real API.
+ * opened from a file or with ?mock. Same calls as the real API, with made-up answers.
  */
 (function () {
   "use strict";
@@ -16,7 +16,7 @@
     },
     rpi: {
       board: "Raspberry Pi Zero 2 W", hostname: "wordclock-pi", ap_ssid: "WordClock-Pi",
-      capabilities: ["wifi", "captive_portal", "timezone", "brightness", "tests"],
+      capabilities: ["wifi", "timezone", "brightness", "tests"],
     },
   };
 
@@ -86,6 +86,7 @@
     async saveWifi({ ssid, password }) {
       await wait(150);
       if (!ssid) return fail(400, "bad_value", "Enter the network name.");
+      if (state.wifiState.state === "connecting") return fail(409, "busy", "The clock is still trying the last network. Wait a moment.");
       state.wifiState = { state: "connecting", ssid, ip: null };
       const known = NETWORKS.find((n) => n.ssid === ssid);
       const needsPw = known ? known.secure : !!password;

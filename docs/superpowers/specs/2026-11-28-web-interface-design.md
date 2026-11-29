@@ -1,7 +1,7 @@
 # Web interface for the word clock (ESP32 + Raspberry Pi)
 
 Date: 2026-11-28
-Status: approved (approach), steps 1–2 in progress
+Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; steps 3–4 to do.
 
 ## Why
 
@@ -46,7 +46,26 @@ The idea of a setup web page comes from bmellink's fork (issue #11). We do not m
 
 All JSON. Errors: HTTP 4xx/5xx with `{"error": "<code>", "message": "<human text>"}`.
 
-Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB.
+Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB and must have a `Content-Length`.
+
+The API answers only when the `Host` header is an IP address, `localhost`, the clock's hostname or `<hostname>.local` (any port); anything else gets `403 bad_host`. Without this, DNS rebinding would let a website on another name reach the clock as if it were the same site. Static files are served for any `Host`, so a captive portal can still show the page.
+
+Error codes (`tools/api_contract_test.py` checks them, so both clocks must use exactly these):
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `bad_json` | body is not a JSON object, or `Content-Length` is not a number or is negative |
+| 400 | `bad_value` | Wi‑Fi name/password or brightness out of range, wrong type, or containing control characters |
+| 400 | `bad_timezone` | unknown zone name, or `posix` longer than 64 characters |
+| 400 | `bad_test` | unknown test name |
+| 403 | `bad_host` | see above |
+| 404 | `not_found` | no such `/api/` address |
+| 405 | `method_not_allowed` | the address exists but takes the other method |
+| 409 | `busy` | `POST /api/wifi` while the previous change is still `connecting` |
+| 411 | `length_required` | chunked body |
+| 413 | `too_large` | body over 4 KB |
+| 415 | `bad_content_type` | POST not sent as `application/json` |
+| 500 | `internal` | anything unexpected; the clock logs it |
 
 ```
 GET  /api/info
@@ -60,8 +79,9 @@ GET  /api/status
        brightness: 5..100,
        uptime: seconds,
        time: "HH:MM",                       # device local time
-       face: [ { word: "IT", color: "#rrggbb" }, ... ],   # what the LEDs show now
-       test: null | "leds"|"words"|"gif" }
+       face: [ { word: "IT", color: "#rrggbb" }, ... ],   # the time as the LEDs show it; colours lowercase
+       test: null | "leds"|"words"|"gif" }  # while a test runs, face keeps the time and the page plays the test itself
+  # wifi.ssid and wifi.ip are null when not connected; timezone.posix is "" when the clock doesn't know it.
 
 GET  /api/wifi/scan[?refresh=1]            # starts a scan if the last one is older than 15 s, or with ?refresh=1
   -> { status: "scanning" }                 # UI polls until done
@@ -69,8 +89,11 @@ GET  /api/wifi/scan[?refresh=1]            # starts a scan if the last one is ol
 
 POST /api/wifi        { ssid, password }    -> 202 { ok: true }
 GET  /api/wifi/state  -> { state: "idle"|"connecting"|"connected"|"failed", ssid, ip }
-  # Device tries the new network. If it fails within ~20 s it goes back to the previous one
-  # (normal mode) or stays in the access point (setup mode) and reports "failed".
+  # POST /api/wifi sets "connecting" (with the new ssid) before it answers 202, and refuses with 409 busy
+  # while a change is already "connecting". The device then tries the new network. If it can't join it
+  # goes back to the previous one (normal mode) or stays in the access point (setup mode) and reports
+  # "failed". The final state stays until the next change. The whole attempt, including the way back,
+  # takes at most 75 s; the page waits up to 90 s and only accepts a state whose ssid is the one it sent.
 
 POST /api/timezone    { name, posix }       -> { ok: true }
 POST /api/brightness  { value: 5..100 }     -> { ok: true }

@@ -1,6 +1,6 @@
 # Web interface: API contract + Raspberry Pi backend — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Status:** done in PR #19. This is the plan as it was carried out; for how the clock behaves now, read the spec.
 
 **Goal:** Serve the approved `web/` interface from the Raspberry Pi clock with the real JSON API, runnable on a Mac with `--dev`, plus a contract test any clock (Pi or ESP32) must pass.
 
@@ -40,10 +40,10 @@
 **Interfaces:**
 - Produces: `words_for(hour24: int, minute: int) -> list[str]` (same rules as today, incl. OCLOCK for minute < 5, `TO` adds an hour); `WordClock.face -> list[dict]` (`[{"word": "IT", "color": "#rrggbb"}]`, what was last shown); `WordClock.display_time(now: datetime | None = None, force: bool = False)`.
 
-- [ ] Test: `words_for(22, 49) == ["IT","IS","FIFTEEN","MINUTES","TO","HOUR_11"]`, `words_for(0, 2) == ["IT","IS","OCLOCK","HOUR_12"]`, `words_for(11, 35)` ends with `HOUR_12`, `words_for(12, 30)` has `THIRTY` and `PAST`.
-- [ ] Test with a `FakeDisplayHAL` (Task 2): after `display_time(now)`, `face` words equal `words_for` and every color is `#rrggbb`; calling again in the same minute keeps colors; `force=True` re-shows.
-- [ ] Implement; keep the hourly GIF behaviour; drop the duplicate OCLOCK highlight.
-- [ ] Run tests, commit.
+- [x] Test: `words_for(22, 49) == ["IT","IS","FIFTEEN","MINUTES","TO","HOUR_11"]`, `words_for(0, 2) == ["IT","IS","OCLOCK","HOUR_12"]`, `words_for(11, 35)` ends with `HOUR_12`, `words_for(12, 30)` has `THIRTY` and `PAST`.
+- [x] Test with a `FakeDisplayHAL` (Task 2): after `display_time(now)`, `face` words equal `words_for` and every color is `#rrggbb`; calling again in the same minute keeps colors; `force=True` re-shows.
+- [x] Implement; keep the hourly GIF behaviour; drop the duplicate OCLOCK highlight.
+- [x] Run tests, commit.
 
 ### Task 2: Display HAL that runs without hardware
 
@@ -54,8 +54,8 @@
 **Interfaces:**
 - Produces: `ClockDisplayHAL(board_pin: str, brightness: float)` (imports `board`/`neopixel` inside `__init__`); `FakeDisplayHAL(brightness: float = 0.5)` with `.pixels: list[tuple]` and `.shown: list[tuple]` (copy at last `show()`); both have `set_brightness(value: float)`, `display_word`, `set_pixel`, `clear_pixels`, `show`, `led_index(x, y)`.
 
-- [ ] Test: importing the module on a Mac works; `FakeDisplayHAL().led_index(0, 0) == 131`, `led_index(0, 1) == 108`, `led_index(11, 10) == 0`; `display_word("IT", (255,0,0))` then `show()` lights indexes 130–131 in `shown`.
-- [ ] Implement, run, commit.
+- [x] Test: importing the module on a Mac works; `FakeDisplayHAL().led_index(0, 0) == 131`, `led_index(0, 1) == 108`, `led_index(11, 10) == 0`; `display_word("IT", (255,0,0))` then `show()` lights indexes 130–131 in `shown`.
+- [x] Implement, run, commit.
 
 ### Task 3: Settings
 
@@ -66,8 +66,8 @@
 **Interfaces:**
 - Produces: `Settings(path: str, defaults: dict)`; `.get(key)`, `.update(**values)` (saves atomically: write tmp + `os.replace`). Keys: `brightness` (int), `timezone` (`{"name","posix"}` or None).
 
-- [ ] Tests: missing file → defaults; corrupt JSON → defaults and next `update` rewrites valid JSON; `update(brightness=40)` persists across a new `Settings` on the same path.
-- [ ] Implement, run, commit.
+- [x] Tests: missing file → defaults; corrupt JSON → defaults and next `update` rewrites valid JSON; `update(brightness=40)` persists across a new `Settings` on the same path.
+- [x] Implement, run, commit.
 
 ### Task 4: System (Wi‑Fi, time zone)
 
@@ -77,11 +77,11 @@
 
 **Interfaces:**
 - Produces: `class System` with `wifi_status() -> dict` (`ssid, ip, rssi`), `start_scan()`, `scan_result() -> list[dict] | None` (None while scanning), `connect_wifi(ssid, password)` (non-blocking, background thread), `wifi_state() -> dict` (`state, ssid, ip`), `timezone() -> str`, `set_timezone(name: str)` (raises `ValueError` for unknown), `hostname() -> str`. `NmcliSystem(System)` and `FakeSystem(System)`. Helper `parse_nmcli_scan(text: str) -> list[dict]` for `nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list`.
-- nmcli SIGNAL is 0–100 %; convert to dBm with `rssi = signal / 2 - 100`. Dedupe SSIDs keeping the strongest, drop empty SSIDs. Escaped `\:` in SSIDs must survive.
-- Connect: `nmcli dev wifi connect <ssid> password <pw>`; on failure re-activate the previous connection (`nmcli con up id <prev>`) and set state `failed`. Time zone: `timedatectl set-timezone`, then `time.tzset()`.
+- nmcli SIGNAL is 0–100 %; convert to dBm with `rssi = signal // 2 - 100`. Dedupe SSIDs keeping the strongest, drop empty SSIDs. Escaped `\:` in SSIDs must survive.
+- Connect: `nmcli --wait 30 dev wifi connect <ssid> password <pw>`; on failure re-activate the previous connection (`nmcli --wait 20 con up id <prev>`) and set state `failed`. A second connect while one runs raises `WifiBusy` (API: 409). Time zone: `timedatectl set-timezone`, then `time.tzset()`.
 
-- [ ] Tests: `parse_nmcli_scan("Home\\:Net:80:WPA2\nHome\\:Net:40:WPA2\n:70:WPA2\nCafe:30:\n")` → `[{"ssid":"Home:Net","rssi":-60,"secure":True},{"ssid":"Cafe","rssi":-85,"secure":False}]`; `FakeSystem.set_timezone("Mars/Base")` raises `ValueError`; `FakeSystem.connect_wifi` with password shorter than 8 ends `failed`, otherwise `connected`.
-- [ ] Implement, run, commit.
+- [x] Tests: `parse_nmcli_scan("Home\\:Net:80:WPA2\nHome\\:Net:40:WPA2\n:70:WPA2\nCafe:30:\n")` → `[{"ssid":"Home:Net","rssi":-60,"secure":True},{"ssid":"Cafe","rssi":-85,"secure":False}]`; `FakeSystem.set_timezone("Mars/Base")` raises `ValueError`; `FakeSystem.connect_wifi` with password shorter than 8 ends `failed`, otherwise `connected`.
+- [x] Implement, run, commit.
 
 ### Task 5: Clock controller
 
@@ -94,8 +94,8 @@
 - Produces: `ClockController(hal, word_clock, settings, system, gif_path: str | None, tick: float = 1.0)`; `.start()` / `.stop()` (thread); `.status() -> dict` (spec `/api/status` shape); `.set_brightness(value: int)` (ValueError outside 5..100); `.set_timezone(name: str, posix: str)`; `.run_test(name: str)` (`leds`, `words`, `gif`, `resume`; ValueError otherwise); `.current_test -> str | None`.
 - Tests run in the controller thread as interruptible generators; a new test cancels the running one; when a test ends the time is shown with `force=True`. Test durations scale by a `speed` constructor arg (default 1.0) so unit tests run fast.
 
-- [ ] Tests: `set_brightness(4)` raises; `set_brightness(40)` → hal brightness 0.4 and settings saved; `run_test("leds")` then `run_test("words")` → `current_test == "words"`; `run_test("resume")` with nothing running is fine; after a test finishes `current_test is None` and `face` is the time; `set_timezone("Mars/Base", "")` raises and settings unchanged.
-- [ ] Implement, run, commit.
+- [x] Tests: `set_brightness(4)` raises; `set_brightness(40)` → hal brightness 0.4 and settings saved; `run_test("leds")` then `run_test("words")` → `current_test == "words"`; `run_test("resume")` with nothing running is fine; after a test finishes `current_test is None` and `face` is the time; `set_timezone("Mars/Base", "")` raises and settings unchanged.
+- [x] Implement, run, commit.
 
 ### Task 6: Web server
 
@@ -108,22 +108,22 @@
 - Produces: `make_server(controller, system, web_root: str, port: int, info: dict) -> ThreadingHTTPServer`; routes as in the spec; `/api/setup/finish` returns `{ok: true}` (AP comes in step 4).
 - Static: `index.html` for `/`, content types for html/css/js/json/svg, `Cache-Control: no-cache`; resolve with `os.path.realpath` and refuse anything outside `web_root`.
 
-- [ ] Tests (server on port 0 in a thread, `urllib`): `GET /api/info` has all keys; `POST /api/brightness` `{"value": 30}` → status shows 30; body `abc` → 400 `bad_json`; `{"value": 0}` → 400 `bad_value`; `GET /../../etc/passwd` and `/%2e%2e/%2e%2e/etc/passwd` → 404; `GET /` → 200 html; unknown `/api/nope` → 404 JSON.
-- [ ] Implement, run, commit.
+- [x] Tests (server on port 0 in a thread, `urllib`): `GET /api/info` has all keys; `POST /api/brightness` `{"value": 30}` → status shows 30; body `abc` → 400 `bad_json`; `{"value": 0}` → 400 `bad_value`; `GET /../../etc/passwd` and `/%2e%2e/%2e%2e/etc/passwd` → 404; `GET /` → 200 html; unknown `/api/nope` → 404 JSON.
+- [x] Implement, run, commit.
 
 ### Task 7: Wire up main, install script, contract test
 
 **Files:**
-- Modify: `raspberry-pi/src/wordclock/main.py`, `raspberry-pi/install.sh`, `docs/installation_raspberry.md`
+- Modify: `raspberry-pi/src/wordclock/main.py`, `docs/installation_raspberry.md` (`install.sh` needed no change: the page is on port 80 by default)
 - Create: `VERSION`, `tools/api_contract_test.py`
 
 **Interfaces:**
-- `main.py` flags: `--pin` (required unless `--dev`), `--brightness` (default 0.5, initial setting only), `--gif`, `--config` (default `/etc/wordclock.json`, `--dev`: `./wordclock-dev.json`), `--web-root` (default repo `web/`), `--web-port` (default 80, `--dev`: 8080), `--dev` (fake HAL + FakeSystem).
+- `main.py` flags: `--pin` (required unless `--dev`), `--brightness` (default 0.05 as before, initial setting only), `--gif`, `--config` (default `/etc/wordclock.json`, `--dev`: `./wordclock-dev.json`), `--web-root` (default repo `web/`), `--web-port` (default 80, `--dev`: 8080), `--dev` (fake HAL + FakeSystem).
 - `tools/api_contract_test.py BASE_URL [--write]`: stdlib only; checks shapes of info/status/scan (polls up to 20 s), brightness round trip (restores), timezone round trip only with `--write`, tests start + resume, error shapes for bad input. Exit 1 on any failure, prints each check.
 
-- [ ] Run `python3 raspberry-pi/src/wordclock/main.py --dev` and `python3 tools/api_contract_test.py http://localhost:8080 --write` → all checks pass.
-- [ ] Update install.sh ExecStart (`--web-port 80`), docs (how to open the page, `--dev`).
-- [ ] Commit.
+- [x] Run `python3 raspberry-pi/src/wordclock/main.py --dev` and `python3 tools/api_contract_test.py http://localhost:8080 --write` → all checks pass.
+- [x] Update the docs (how to open the page, `--dev`).
+- [x] Commit.
 
 ### Task 8: Frontend on the real API
 
@@ -136,12 +136,12 @@
 - `tools/gen_timezones.py` reads `/usr/share/zoneinfo/<name>` TZif footer → writes `web/timezones.js` with `window.TIMEZONES = [[city, iana, posix], ...]` for the prototype's 45 cities.
 - `api.js` loads `api-mock.js` (sync `document.write` is not allowed; use a dynamic `<script>` and an `api.ready` promise) when `location.protocol === "file:"` or `?mock` is present; the prototype switcher is hidden otherwise.
 - Face: render `status.face` with exact hex colors (`--c: #rrggbb`); poll status every 5 s; after brightness/time zone/test actions refresh immediately; while `status.test` is set, keep the local test animation.
-- Wi‑Fi change: POST, then poll `wifiState()` each second up to 30 s; `failed` → error under the form; fetch errors for > 6 s → "The clock moved to <ssid>. Open it at <hostname>.local from a device on that network."
+- Wi‑Fi change: POST, then poll `wifiState()` each second for up to 90 s, taking only an answer for the requested SSID; `failed` → error under the form; while the clock doesn't answer, say it left to try the network and comes back if it can't join; no answer for the whole time → "The clock is joining <ssid>… open it at <hostname>.local".
 
-- [ ] Open via `--dev` server, click through all flows in headless Chrome harness, no console errors; `file://` still shows the mock.
-- [ ] Run the contract test again, commit.
+- [x] Open via `--dev` server, click through all flows in headless Chrome harness, no console errors; `file://` still shows the mock.
+- [x] Run the contract test again, commit.
 
 ### Task 9: README credit and PR
 
-- [ ] README: "Web interface" section (what it does, how to open it, credit to bmellink with link to #11).
-- [ ] Full test run, contract test, push branch, open PR (steps 1–2), link issue #11.
+- [x] README: "Web interface" section (what it does, how to open it, credit to bmellink with link to #11).
+- [x] Full test run, contract test, push branch, open PR (steps 1–2), link issue #11.

@@ -580,27 +580,30 @@ input[type="range"]:focus-visible { outline-offset: 6px; border-radius: 8px; }
 
 @media (hover: hover) and (pointer: fine) {
   a:hover { color: var(--lit); text-decoration-color: var(--lit); }
-  .btn:hover:not(:disabled) { color: var(--lit); text-shadow: 0 0 12px rgba(246, 246, 239, 0.45); background-color: rgba(255, 255, 255, 0.02); }
+  .btn:hover:not(:disabled):not(.running) { color: var(--lit); text-shadow: 0 0 12px rgba(246, 246, 239, 0.45); background-color: rgba(255, 255, 255, 0.02); }
   .btn-lit:hover:not(:disabled) { background: #222327; text-shadow: 0 0 14px rgba(246, 246, 239, 0.7); }
   .icon-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.04); }
   .net-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.025); }
   .reveal-btn:hover { color: var(--lit); }
   .link-btn:hover { color: var(--lit); }
-  .zone-btn:hover { color: var(--lit); background: rgba(255, 255, 255, 0.03); }
+  .zone-btn:hover:not([aria-selected="true"]) { color: var(--lit); background: rgba(255, 255, 255, 0.03); }
 }
 
 /* ---------- Press feedback for touch (and mouse): on press, not on release ---------- */
 
 .net-btn:active, .zone-btn:active { background: rgba(255, 255, 255, 0.05); }
 .link-btn:active, .reveal-btn:active { color: var(--lit); }
+.icon-btn:active { background: rgba(255, 255, 255, 0.06); }
+.btn-lit:active { background: #222327; }
 
-/* A finger needs a taller target than a mouse pointer */
+/* ---------- Touch: a finger needs a bigger target than a mouse pointer ---------- */
+
 @media (pointer: coarse) {
   .link-btn { min-height: 44px; }
   .zone-btn { min-height: 48px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .reveal-btn { min-height: 44px; right: 2px; }
 }
-.icon-btn:active { background: rgba(255, 255, 255, 0.06); }
-.btn-lit:active { background: #222327; }
 
 /* ---------- Reduced motion ---------- */
 

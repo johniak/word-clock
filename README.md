@@ -11,23 +11,34 @@ You can find printing models on https://makerworld.com/en/models/686196#profileI
 ![Word Clock demo](wordclock.jpg)
 ## Directory Structure
 ```
-word-clock-main/
+word-clock/
 ├── .gitignore
 ├── README.md
+├── VERSION
+├── docs/
 ├── esp/
 │   └── wordclock/
-└── raspberry-pi/
-    ├── heart_art_small.gif
-    ├── install.sh
-    ├── requirements.txt
-    ├── src/
-    │   └── wordclock/
-    │       ├── __init__.py
-    │       ├── clock_display_hal.py
-    │       ├── gif.py
-    │       ├── main.py
-    │       └── word_clock.py
-    └── sync.sh
+├── raspberry-pi/
+│   ├── heart_art_small.gif
+│   ├── install.sh
+│   ├── requirements.txt
+│   ├── src/
+│   │   └── wordclock/
+│   │       ├── __init__.py
+│   │       ├── clock_controller.py
+│   │       ├── clock_display_hal.py
+│   │       ├── gif.py
+│   │       ├── main.py
+│   │       ├── settings.py
+│   │       ├── system.py
+│   │       ├── web_server.py
+│   │       └── word_clock.py
+│   ├── sync.sh
+│   └── tests/
+├── tools/
+│   ├── api_contract_test.py
+│   └── gen_timezones.py
+└── web/
 ```
 
 ## Web interface

@@ -59,7 +59,7 @@
     return b * W + (b % 2 === 0 ? W - 1 - c : c);
   }
 
-  // Same rules as the clocks. Used by the mock and for the local test animations.
+  // Same rules as the clocks. The mock clock uses them to make up its answers.
   function minutesWord(m) {
     if (m < 5) return "OCLOCK";
     if (m < 10) return "FIVE";
@@ -157,15 +157,18 @@
     return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? ":" + String(a % 60).padStart(2, "0") : ""}`;
   };
 
-  // The next daylight-saving change within a year, found day by day
+  // The next daylight-saving change within a year: first the day, then the hour within it
   function nextChange(tz) {
+    const hour = 3600000;
     const now = Date.now();
-    const day = 86400000;
     const start = offsetOf(tz, new Date(now));
     for (let d = 1; d <= 400; d++) {
-      const t = new Date(now + d * day);
-      const o = offsetOf(tz, t);
-      if (o !== start) return { date: t, forward: o > start };
+      const t = now + d * 24 * hour;
+      const o = offsetOf(tz, new Date(t));
+      if (o === start) continue;
+      let h = t - 24 * hour;
+      while (offsetOf(tz, new Date(h + hour)) === start) h += hour;
+      return { date: new Date(h + hour), forward: o > start };
     }
     return null;
   }
@@ -197,10 +200,16 @@
     const face = app.status.face || [];
     const ids = face.map((f) => f.word);
     const key = face.map((f) => f.word + f.color).join();
+    // A test started from another phone: the clock reports it, so show its name and the way back
+    const remote = app.status.test;
+    $$(".btn.test").forEach((b) => b.classList.toggle("running", b.dataset.test === remote));
+    resumeBtn.hidden = !remote;
     grid.setAttribute("aria-label", sentence(ids));
     readout.innerHTML = app.offline
       ? "The clock isn't answering. Trying again…"
-      : `<strong>${esc(app.status.time)}</strong> in ${esc(cityOf(app.tz))}`;
+      : remote
+        ? esc(TEST_LABEL[remote] || "Running a test")
+        : `<strong>${esc(app.status.time)}</strong> in ${esc(cityOf(app.tz))}`;
     if (key === app.faceKey && !animate) return;
     app.faceKey = key;
     clearFace();
@@ -322,15 +331,17 @@
   const TESTS = {
     async leds(t) {
       const seq = ["var(--led-red)", "var(--led-green)", "var(--led-blue)"];
+      const fading = [];
       clearFace();
       for (let i = 0; i < W * H; i++) {
         if (t.cancelled) return;
         const s = byLed[i];
         s.classList.add("on");
         s.style.setProperty("--c", seq[Math.floor(i / 12) % 3]);
-        setTimeout(() => { if (!t.cancelled) s.classList.remove("on"); }, 260);
+        fading.push(setTimeout(() => { if (!t.cancelled) s.classList.remove("on"); }, 260));
         await wait(reducedMotion ? 2 : 16);
       }
+      fading.forEach(clearTimeout);  // the last LEDs would go dark in the middle of the full face
       for (const c of ["var(--led-red)", "var(--led-green)", "var(--led-blue)", "var(--led-white)"]) {
         if (t.cancelled) return;
         byLed.forEach((s) => { s.classList.add("on"); s.style.setProperty("--c", c); });
@@ -416,13 +427,12 @@
   /* Wi-Fi                                                                */
   /* ------------------------------------------------------------------ */
 
-  const LOCK = `<svg class="lock" viewBox="0 0 24 24" width="16" height="16" aria-label="Password protected"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>`;
+  const LOCK = `<svg class="lock" viewBox="0 0 24 24" width="16" height="16" role="img" aria-label="Password protected"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>`;
   const bars = (rssi) => {
     const n = rssi == null ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
-    return `<span class="signal" aria-label="Signal ${n} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+    return `<span class="signal" role="img" aria-label="Signal ${n} of 4">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
   };
 
-  // Poll the scan until the clock has results
   async function scanNetworks() {
     let res = await api.scan(true);
     const end = Date.now() + 25000;
@@ -435,14 +445,14 @@
   }
 
   /*
-   * Wait for the clock to report the outcome of joining a network.
+   * Wait for the clock to report the outcome of joining `ssid`.
    * A clock with one radio leaves this network while it tries the new one, and comes back if it
-   * can't join (up to about a minute later). So losing it is not an answer: keep asking until the
+   * can't join (the spec gives it 75 s). So losing it is not an answer: keep asking until the
    * time is up. onAway(true/false) reports when the clock stops or starts answering.
    * Resolves { state: "connected", ip }, { state: "failed" }, or { state: "moved" } if the clock
    * never came back.
    */
-  async function waitForJoin({ timeoutMs = 75000, onAway = () => {} } = {}) {
+  async function waitForJoin({ ssid, timeoutMs = 90000, onAway = () => {} }) {
     const end = Date.now() + timeoutMs;
     let away = false;
     while (Date.now() < end) {
@@ -450,7 +460,7 @@
       try {
         const s = await api.wifiState();
         if (away) { away = false; onAway(false); }
-        if (s.state === "connected" || s.state === "failed") return s;
+        if (s.ssid === ssid && (s.state === "connected" || s.state === "failed")) return s;
       } catch (e) {
         if (!away) { away = true; onAway(true); }
       }
@@ -537,6 +547,10 @@
       }));
       const form = $("form", root);
       form?.addEventListener("submit", (e) => { e.preventDefault(); submit(form); });
+      // The keyboard's "next" key on the network name moves on to the password instead of connecting
+      form?.ssid?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && form.password) { e.preventDefault(); form.password.focus(); }
+      });
     }
 
     async function submit(form) {
@@ -546,9 +560,11 @@
       const err = $(".form-error", form);
       const btn = $("button[type=submit]", form);
       const showError = (msg) => { err.textContent = msg; err.hidden = false; };
+      if (btn.classList.contains("busy")) return;  // Enter pressed again while it connects
       err.hidden = true;
       err.classList.remove("note");
       if (!ssid) { showError("Enter the network name."); form.ssid.focus(); return; }
+      if (net && net.secure && !password) { showError(`Enter the password for ${ssid}.`); form.password.focus(); return; }
       if (password && password.length < 8) { showError("Wi‑Fi passwords have at least 8 characters."); form.password.focus(); return; }
       if (mode === "choose") return onDone({ ssid, password });
 
@@ -558,6 +574,7 @@
       try {
         await api.saveWifi({ ssid, password });
         const result = await waitForJoin({
+          ssid,
           onAway: (isAway) => {
             err.classList.toggle("note", isAway);
             if (isAway) showError(`The clock left this network to try ${ssid}. If it can't join, it comes back here within a minute.`);
@@ -588,8 +605,9 @@
   /* Time zone picker                                                     */
   /* ------------------------------------------------------------------ */
 
-  function zonePicker(root, initial) {
-    let value = zoneOf(initial) ? initial : "Europe/Warsaw";
+  // onPick(value) is called with the chosen zone, or null while none of the cities is chosen
+  function zonePicker(root, initial, onPick) {
+    let value = zoneOf(initial) ? initial : null;
     root.innerHTML = `
       <div class="field">
         <label for="tz-q-${root.dataset.picker}">Search for a city</label>
@@ -605,7 +623,7 @@
       const term = q.value.trim().toLowerCase();
       const hits = CITIES.filter(([city, tz]) => !term || city.toLowerCase().includes(term) || tz.toLowerCase().includes(term));
       list.innerHTML = hits.length
-        ? hits.map(([city, tz]) => `<li><button type="button" class="zone-btn" role="option" data-tz="${tz}" aria-selected="${tz === value}"><span>${esc(city)}</span><small>${fmtOffset(offsetOf(tz))}</small></button></li>`).join("")
+        ? hits.map(([city, tz]) => `<li role="none"><button type="button" class="zone-btn" role="option" data-tz="${tz}" aria-selected="${tz === value}"><span>${esc(city)}</span><small>${fmtOffset(offsetOf(tz))}</small></button></li>`).join("")
         : `<li class="zone-empty">No city called “${esc(q.value)}” here. Try the nearest big city in the same time zone.</li>`;
       $$(".zone-btn", list).forEach((b) => b.addEventListener("click", () => {
         value = b.dataset.tz;
@@ -615,7 +633,10 @@
       showPreview();
     }
     function showPreview() {
-      preview.innerHTML = `It's <strong>${hhmm(clockIn(value))}</strong> in ${esc(cityOf(value))} now.`;
+      preview.innerHTML = value
+        ? `It's <strong>${hhmm(clockIn(value))}</strong> in ${esc(cityOf(value))} now.`
+        : "Pick the city nearest to the clock.";
+      onPick(value);
     }
     const scrollToSelected = () => requestAnimationFrame(() => $(`[aria-selected="true"]`, list)?.scrollIntoView({ block: "center" }));
     q.addEventListener("input", draw);
@@ -624,7 +645,7 @@
 
     return {
       get value() { return value; },
-      reset(v) { value = zoneOf(v) ? v : value; q.value = ""; draw(); scrollToSelected(); },
+      reset(v) { value = zoneOf(v) ? v : null; q.value = ""; draw(); scrollToSelected(); },
     };
   }
 
@@ -672,7 +693,6 @@
     fillLive();
   }
 
-  // Change network dialog
   const dlgWifi = $("#dlg-wifi");
   const dialogNets = netPicker($('.netpicker[data-picker="dialog"]'), {
     mode: "connect",
@@ -685,13 +705,14 @@
   });
   dlgWifi.addEventListener("opened", () => dialogNets.scan());
 
-  // Change time zone dialog
   const dlgTz = $("#dlg-tz");
-  const dialogZones = zonePicker($('.zonepicker[data-picker="dialog"]'), app.tz);
+  const tzSave = $("#tz-save");
+  const dialogZones = zonePicker($('.zonepicker[data-picker="dialog"]'), app.tz, (v) => { tzSave.disabled = !v; });
   dlgTz.addEventListener("opened", () => dialogZones.reset(app.tz));
-  $("#tz-save").addEventListener("click", async (e) => {
+  tzSave.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const name = dialogZones.value;
+    if (!name) return;
     btn.classList.add("busy");
     try {
       await api.saveTimezone({ name, posix: posixOf(name) });
@@ -772,7 +793,7 @@
       renderFinish(e.message);
       return;
     }
-    const result = await waitForJoin();
+    const result = await waitForJoin({ ssid: net });
     if (result.state !== "connected") {
       renderFinish(result.state === "failed"
         ? `The clock couldn't join ${net}. Go back to step 1 and check the password.`
@@ -803,11 +824,12 @@
       mode: "choose",
       onDone: (w) => { setup.wifi = w; summary(1, w.ssid); goStep(2); },
     });
-    setup.zones = zonePicker($('.zonepicker[data-picker="setup"]'), setup.tz);
+    setup.zones = zonePicker($('.zonepicker[data-picker="setup"]'), setup.tz, (v) => { $("#setup-zone-next").disabled = !v; });
     setupFace();
     goStep(1);
   }
   $("#setup-zone-next").addEventListener("click", () => {
+    if (!setup.zones.value) return;
     setup.tz = setup.zones.value;
     summary(2, cityOf(setup.tz));
     goStep(3);
