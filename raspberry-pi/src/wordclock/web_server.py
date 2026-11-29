@@ -54,7 +54,6 @@ class ClockServer(ThreadingHTTPServer):
         self.info = info
         self.scan_lock = threading.Lock()
         self.scan_started: float | None = None
-        self.scan_seen_done: float | None = None  # when this scan's result was first seen
         super().__init__(address, Handler)
 
 
@@ -236,15 +235,11 @@ class Handler(BaseHTTPRequestHandler):
         srv = self.server
         with srv.scan_lock:
             result = srv.system.scan_result()
-            now = time.monotonic()
-            if result is not None and srv.scan_seen_done is None:
-                srv.scan_seen_done = now
-            # Freshness counts from when the result arrived, so a scan slower than the window still gets delivered
             refresh = q.get("refresh", ["0"])[-1] not in ("0", "false")
-            if result is not None and (refresh or srv.scan_started is None
-                                       or now - srv.scan_seen_done > SCAN_FRESH_SECONDS):
-                srv.scan_started = now
-                srv.scan_seen_done = None
+            # Age counts from when the scan finished, so a scan slower than the window is still delivered
+            stale = srv.scan_started is None or time.monotonic() - srv.system.scan_done_at() > SCAN_FRESH_SECONDS
+            if result is not None and (stale or refresh):
+                srv.scan_started = time.monotonic()
                 srv.system.start_scan()
                 result = None
         if result is None:

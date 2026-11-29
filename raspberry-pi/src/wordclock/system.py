@@ -83,6 +83,7 @@ class System:
     def __init__(self):
         self._lock = threading.Lock()
         self._scan: list[dict] | None = []
+        self._scan_done_at = time.monotonic()
         self._state = {"state": "idle", "ssid": None, "ip": None}
 
     def hostname(self) -> str:
@@ -91,6 +92,11 @@ class System:
     def scan_result(self) -> list[dict] | None:
         with self._lock:
             return None if self._scan is None else list(self._scan)
+
+    def scan_done_at(self) -> float:
+        """time.monotonic() when the last scan finished."""
+        with self._lock:
+            return self._scan_done_at
 
     def wifi_state(self) -> dict:
         with self._lock:
@@ -128,6 +134,7 @@ class System:
     def _set_scan(self, nets):
         with self._lock:
             self._scan = sorted(nets, key=lambda n: -n["rssi"])
+            self._scan_done_at = time.monotonic()
 
     def _set_state(self, state, ssid, ip=None):
         with self._lock:

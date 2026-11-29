@@ -306,6 +306,20 @@ class WebServerTest(unittest.TestCase):
             web_server.SCAN_FRESH_SECONDS, self.system._do_scan = old_fresh, old_scan
         self.assertEqual(body["status"], "done")
 
+    def test_scan_result_nobody_collected_goes_stale(self):
+        old_fresh = web_server.SCAN_FRESH_SECONDS
+        web_server.SCAN_FRESH_SECONDS = 0.2
+        try:
+            self.api("GET", "/api/wifi/scan?refresh=1")
+            end = time.time() + 3
+            while self.system.scan_result() is None and time.time() < end:
+                time.sleep(0.02)
+            time.sleep(0.4)  # finished, never polled, now older than the window
+            body = self.api("GET", "/api/wifi/scan")[1]
+        finally:
+            web_server.SCAN_FRESH_SECONDS = old_fresh
+        self.assertEqual(body["status"], "scanning")
+
 
 if __name__ == "__main__":
     unittest.main()
