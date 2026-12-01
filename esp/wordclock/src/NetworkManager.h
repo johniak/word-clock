@@ -8,7 +8,7 @@
 class NetworkManager
 {
 public:
-    NetworkManager(char *ssid, char *password, long gmtOffset_sec, int daylightOffset_sec);
+    NetworkManager(char *ssid, char *password, const char *timezone);
     void setup();
     void update();
     struct tm getLocalTimeStruct();
@@ -19,8 +19,7 @@ public:
 private:
     char *ssid;
     char *password;
-    long gmtOffset_sec;
-    int daylightOffset_sec;
+    const char *timezone;
     unsigned long lastSyncTime;
     const unsigned long syncInterval = 86400000;
     uint8_t *gifBuffer = nullptr;
