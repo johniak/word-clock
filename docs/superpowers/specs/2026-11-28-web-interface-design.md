@@ -1,7 +1,7 @@
 # Web interface for the word clock (ESP32 + Raspberry Pi)
 
 Date: 2026-11-28
-Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; steps 3–4 to do.
+Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; step 3 (ESP32) in progress, plan in `docs/superpowers/plans/2026-12-01-web-interface-esp32.md`; step 4 to do.
 
 ## Why
 
@@ -40,13 +40,13 @@ The idea of a setup web page comes from bmellink's fork (issue #11). We do not m
 | Settings storage | ESP32 NVS (`Preferences`); Pi `/etc/wordclock.json` | |
 | Pi time zone | System-wide via `timedatectl set-timezone` + `time.tzset()` (user decision) | Per-app `zoneinfo`: user prefers the whole Pi to follow the clock. |
 | Pi Wi‑Fi / AP | `nmcli` (NetworkManager, Raspberry Pi OS Bookworm) | wpa_supplicant files: legacy. Captive-portal auto-open on Pi may need extra DNS config; acceptable for v1 to require typing the address. |
-| Testing | Pi backend runs on a Mac with a fake display and fake system; one contract test script runs against any clock URL | ESP32 emulators: Wokwi can't forward HTTP without the paid gateway, QEMU has no Wi‑Fi. ESP32 is tested on real hardware. |
+| Testing | Pi backend runs on a Mac with a fake display and fake system; one contract test script runs against any clock URL | ESP32 emulators: Wokwi can't forward HTTP without the paid gateway, QEMU has no Wi‑Fi. The ESP32's logic is plain C++ that also builds on a computer: unit tests and a simulator that the contract test runs against. The part that only exists on the chip (web server library, Wi‑Fi, flash storage, LEDs) is tested on real hardware. |
 
 ## API (v1)
 
 All JSON. Errors: HTTP 4xx/5xx with `{"error": "<code>", "message": "<human text>"}`.
 
-Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB and must have a `Content-Length`; a body that stops arriving short of it gets `400 bad_json` after a few seconds. Methods other than GET, HEAD and POST get `405 method_not_allowed` in JSON.
+Every POST must be sent as `Content-Type: application/json`; anything else gets `415 {"error": "bad_content_type"}`. This stops other websites from changing the clock with a plain cross-site form/`text/plain` POST (a JSON POST needs a CORS preflight, which the clock never approves). Request bodies are at most 4 KB and must have a `Content-Length`; a body that stops arriving short of it gets `400 bad_json` after a few seconds. Methods other than GET, HEAD and POST get `405 method_not_allowed` in JSON. Two ESP32 exceptions, both from its web server library: a cut-short body and a method the library doesn't know (anything but GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS) close the connection without an answer.
 
 The API answers only when the `Host` header is an IP address, `localhost`, the clock's hostname or `<hostname>.local` (any port); anything else gets `403 bad_host`, with a message that names the address that works (`Open the clock at http://<ip>/`). A trailing dot on the name is ignored. Without this, DNS rebinding would let a website on another name reach the clock as if it were the same site.
 
@@ -133,6 +133,17 @@ As in the approved prototype (`web/`): the page is the faceplate, the face mirro
 - `WebApi` on ESPAsyncWebServer; gzipped `web/` embedded via `scripts/embed_web.py`.
 - Wi‑Fi: STA with saved credentials → else `config.h` → else AP `WordClock-XXXX` + captive portal (step 4).
 - Long-running work (GIF, tests) must not block the server; tests run as a state machine in `loop()`.
+
+Added on 2026-12-01, so that the same binaries can later be installed from a browser and updated over Wi‑Fi without another cable flash:
+
+- **One firmware per chip, not per board.** Builds for ESP32, ESP32‑S3 and ESP32‑C3. Dual-core ESP32 only (no ESP32‑SOLO), 4 MB flash or more, no PSRAM use, flash mode `dio`. Only the classic ESP32 has run on a real clock; S3 and C3 are "compiles, not tested on a clock" until someone does.
+- **Partition table `min_spiffs`:** two app slots of 1.9 MB each. The default table's 1.25 MB slots would be 80% full with the web server in, and the table can only be changed with a cable.
+- **`config.h` is optional.** Without it the firmware builds with no Wi‑Fi credentials, Europe/Warsaw and the chip's default LED pin (ESP32 and S3: 13; C3: 4, because 13 is a flash pin there). A `config.h` still overrides them, so existing clocks keep working after a normal upload.
+- **Names:** hostname `wordclock-xxxx` and `ap_ssid` `WordClock-XXXX`, where `xxxx` is the last two bytes of the MAC address. The clock answers at `http://wordclock-xxxx.local/` (mDNS).
+- **Capabilities in step 3:** `wifi`, `timezone`, `brightness`, `tests`. `captive_portal` and `reset_button` come with step 4. `mode` is always `normal`.
+- **Wi‑Fi no longer blocks the start.** The clock keeps trying its network in the background. A new network is saved only after the clock has joined it; a failed change goes back to the previous one. With no credentials at all the clock runs but is not reachable (the access point is step 4).
+- **Before the first time sync** the LEDs stay dark, `face` is `[]` and `time` is `"00:00"`.
+- **Brightness** defaults to 100, as the firmware has always run. The serial log moves from 9600 to 115200 baud.
 
 ## Order of work
 
