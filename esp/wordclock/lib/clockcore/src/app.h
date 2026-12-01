@@ -11,7 +11,7 @@
 #include "face.h"
 #include "settings.h"
 #include "tests.h"
-#include "wifi.h"
+#include "wifi_rules.h"
 
 namespace wc {
 

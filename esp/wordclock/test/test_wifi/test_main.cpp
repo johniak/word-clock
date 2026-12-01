@@ -1,7 +1,7 @@
 #include <unity.h>
 #include "expect.h"
 #include "fakes.h"
-#include "wifi.h"
+#include "wifi_rules.h"
 
 using namespace wc;
 

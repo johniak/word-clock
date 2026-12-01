@@ -35,7 +35,7 @@ Response ok(int status = 200) {
 
 // "" becomes null, as the page expects for "not connected"
 template <typename Field>
-void setOrNull(Field field, const std::string &value) {  // Field: what doc["key"] gives, which creates the key
+void setOrNull(Field &&field, const std::string &value) {  // Field: what doc["key"] gives, which creates the key
   if (value.empty()) field = nullptr;
   else field = value;
 }

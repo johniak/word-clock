@@ -2,7 +2,7 @@
 #define SERIAL_HELPER_H
 
 #include <Arduino.h>
-#include "config.h"
+#include "defaults.h"
 
 #if USE_SERIAL
 #define SERIAL_PRINT(x) Serial.print(x)

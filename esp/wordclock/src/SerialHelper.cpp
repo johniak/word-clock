@@ -3,6 +3,6 @@
 void initSerial()
 {
 #if USE_SERIAL
-    Serial.begin(9600);
+    Serial.begin(115200);
 #endif
 }

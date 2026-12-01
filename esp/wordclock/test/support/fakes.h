@@ -10,7 +10,7 @@
 #include "display.h"
 #include "settings.h"
 #include "tests.h"
-#include "wifi.h"
+#include "wifi_rules.h"
 #include "words.h"
 
 struct FakeDisplay : wc::Display {

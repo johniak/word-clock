@@ -1,86 +1,112 @@
 #include "GifPlayer.h"
-#define BRIGHT_SHIFT 0
 
-GifPlayer *GifPlayer::instance = nullptr;
+#include <HTTPClient.h>
+#include <WiFi.h>
 
-GifPlayer::GifPlayer(ClockDisplayHAL *clockDisplayHAL)
-    : clockDisplayHAL(clockDisplayHAL)
+#include "SerialHelper.h"
+#include "words.h"
+
+#define MAX_GIF_SIZE 32768 // 32KB limit
+#define MIN_FRAME_MS 20    // a GIF that asks for no delay would otherwise hog the loop
+
+GifPlayer::GifPlayer()
 {
     gif.begin(GIF_PALETTE_RGB888);
-    instance = this;
+}
+
+bool GifPlayer::download(const char *url)
+{
+    if (WiFi.status() != WL_CONNECTED)
+        return false;
+
+    HTTPClient http;
+    http.setConnectTimeout(5000);
+    http.setTimeout(5000);
+    http.begin(url);
+    if (http.GET() != HTTP_CODE_OK)
+    {
+        SERIAL_PRINTLN("Failed to download GIF");
+        http.end();
+        return false;
+    }
+    int size = http.getSize();
+    if (size <= 0 || size > MAX_GIF_SIZE)
+    {
+        SERIAL_PRINTLN("GIF is missing its size or is over 32KB.");
+        http.end();
+        return false;
+    }
+    uint8_t *data = (uint8_t *)malloc(size);
+    if (data == nullptr)
+    {
+        SERIAL_PRINTLN("Memory allocation failed for GIF");
+        http.end();
+        return false;
+    }
+    // readBytes waits for the rest of the body; half a GIF is not kept
+    size_t got = http.getStream().readBytes(data, size);
+    http.end();
+    if (got != (size_t)size || !gif.open(data, size, GIFDraw))
+    {
+        SERIAL_PRINTLN("GIF did not arrive whole or cannot be read");
+        free(data);
+        return false;
+    }
+    free(buffer);
+    buffer = data;
+    loaded = true;
+    SERIAL_PRINTLN("GIF downloaded and loaded successfully.");
+    return true;
+}
+
+void GifPlayer::restart()
+{
+    if (loaded)
+        gif.reset();
+}
+
+int GifPlayer::drawFrame(wc::Display &display)
+{
+    if (!loaded)
+        return MIN_FRAME_MS;
+    target = &display;
+    int delayMs = 0;
+    // false: don't wait here for the frame's delay, the caller holds the frame without blocking the loop
+    if (gif.playFrame(false, &delayMs, this) <= 0)
+        gif.reset(); // that was the last frame (or a broken one): start over
+    display.show();
+    return delayMs < MIN_FRAME_MS ? MIN_FRAME_MS : delayMs;
 }
 
 void GifPlayer::GIFDraw(GIFDRAW *pDraw)
 {
-    if (instance && instance->clockDisplayHAL)
+    GifPlayer *self = (GifPlayer *)pDraw->pUser;
+    if (self == nullptr || self->target == nullptr)
+        return;
+    wc::Display &display = *self->target;
+    auto set = [&](int x, int y, const uint8_t *rgb)
     {
-        ClockDisplayHAL *hal = instance->clockDisplayHAL;
+        display.setPixel(wc::ledIndex(pDraw->iX + x, y), ((uint32_t)rgb[0] << 16) | ((uint32_t)rgb[1] << 8) | rgb[2]);
+    };
 
-        uint8_t r, g, b, *s, *p, *pPal = (uint8_t *)pDraw->pPalette;
-        int x, y = pDraw->iY + pDraw->y;
+    uint8_t *s = pDraw->pPixels;
+    uint8_t *pPal = (uint8_t *)pDraw->pPalette;
+    int y = pDraw->iY + pDraw->y;
 
-        s = pDraw->pPixels;
-        if (pDraw->ucDisposalMethod == 2)
-        {
-            p = &pPal[pDraw->ucBackground * 3];
-            r = p[0] >> BRIGHT_SHIFT;
-            g = p[1] >> BRIGHT_SHIFT;
-            b = p[2] >> BRIGHT_SHIFT;
-            for (x = 0; x < pDraw->iWidth; x++)
-            {
-                if (s[x] == pDraw->ucTransparent)
-                {
-                    hal->setPixel(x, y, hal->pixels.Color(r, g, b));
-                }
-            }
-            pDraw->ucHasTransparency = 0;
-        }
-
-        if (pDraw->ucHasTransparency)
-        {
-            const uint8_t ucTransparent = pDraw->ucTransparent;
-            for (x = 0; x < pDraw->iWidth; x++)
-            {
-                if (s[x] != ucTransparent)
-                {
-                    p = &pPal[s[x] * 3];
-                    hal->setPixel(x, y, hal->pixels.Color(p[0] >> BRIGHT_SHIFT, p[1] >> BRIGHT_SHIFT, p[2] >> BRIGHT_SHIFT));
-                }
-            }
-        }
-        else
-        {
-            for (x = 0; x < pDraw->iWidth; x++)
-            {
-                p = &pPal[s[x] * 3];
-                hal->setPixel(x, y, hal->pixels.Color(p[0] >> BRIGHT_SHIFT, p[1] >> BRIGHT_SHIFT, p[2] >> BRIGHT_SHIFT));
-            }
-        }
-
-        if (pDraw->y == pDraw->iHeight - 1)
-        {
-            hal->show();
-        }
-    }
-}
-
-bool GifPlayer::loadGIF(uint8_t *gifBuffer, size_t gifSize)
-{
-    int rc = gif.open(gifBuffer, gifSize, GIFDraw);
-    return (rc != 0);
-}
-
-void GifPlayer::playGIF(unsigned long durationMs)
-{
-    unsigned long startTime = millis();
-
-    while (millis() - startTime < durationMs)
+    if (pDraw->ucDisposalMethod == 2) // restore to background colour
     {
-        if (!gif.playFrame(true, nullptr))
+        for (int x = 0; x < pDraw->iWidth; x++)
         {
-            gif.reset();
+            if (s[x] == pDraw->ucTransparent)
+                set(x, y, &pPal[pDraw->ucBackground * 3]);
         }
+        pDraw->ucHasTransparency = 0;
     }
 
-    gif.close();
+    for (int x = 0; x < pDraw->iWidth; x++)
+    {
+        if (pDraw->ucHasTransparency && s[x] == pDraw->ucTransparent)
+            continue;
+        set(x, y, &pPal[s[x] * 3]);
+    }
 }
