@@ -21,7 +21,10 @@ struct ApiRig : ClockRig {
   Api api{app, Info{"ESP32", "wordclock-3fa2", "WordClock-3FA2", "1.0.0"}, ASSETS, 2};
   JsonDocument json;  // the body of the last answer
 
-  ApiRig() { start(); }
+  explicit ApiRig(const Settings &d = ClockRig::home()) : ClockRig(0, d) {
+    app.setupNetworkName("WordClock-3FA2");
+    start();
+  }
 
   Response send(Request req) {
     Response res = api.handle(req, now);
@@ -78,7 +81,7 @@ void test_info() {
   TEST_ASSERT_EQUAL_STRING("normal", r.json["mode"]);
   Strings caps;
   for (JsonVariant c : r.json["capabilities"].as<JsonArray>()) caps.push_back(c.as<std::string>());
-  EXPECT_WORDS("wifi timezone brightness tests", caps);
+  EXPECT_WORDS("wifi captive_portal timezone brightness tests reset_button", caps);
 }
 
 void test_status() {
@@ -387,6 +390,28 @@ void test_head_is_get() {
   r.expectError(r.send(req), 405, "method_not_allowed");
 }
 
+void test_info_reports_setup_mode() {
+  ApiRig r(ClockRig::noNetwork());
+  r.get("/api/info");
+  TEST_ASSERT_EQUAL_STRING("setup", r.json["mode"]);
+}
+
+void test_setup_finish_closes_the_setup_network() {
+  ApiRig r(ClockRig::noNetwork());
+  r.radio.apClients = 1;  // the phone doing the setup
+  r.expectOk(r.post("/api/wifi", "{\"ssid\":\"Cafe\",\"password\":\"kawa12345\"}"), 202);
+  r.run(5000);
+  r.get("/api/wifi/state");
+  TEST_ASSERT_EQUAL_STRING("connected", r.json["state"]);
+  r.get("/api/info");
+  TEST_ASSERT_EQUAL_STRING("setup", r.json["mode"]);
+  r.expectOk(r.post("/api/setup/finish", "{}"));
+  r.run(4000);
+  r.get("/api/info");
+  TEST_ASSERT_EQUAL_STRING("normal", r.json["mode"]);
+  TEST_ASSERT_FALSE(r.radio.apOpen);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_info);
@@ -408,5 +433,7 @@ int main() {
   RUN_TEST(test_setup_finish);
   RUN_TEST(test_static);
   RUN_TEST(test_head_is_get);
+  RUN_TEST(test_info_reports_setup_mode);
+  RUN_TEST(test_setup_finish_closes_the_setup_network);
   return UNITY_END();
 }

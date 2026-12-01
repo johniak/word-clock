@@ -31,12 +31,15 @@
 #if CONFIG_IDF_TARGET_ESP32C3
 #define WC_BOARD "ESP32-C3"
 #define WC_DEFAULT_LED_PIN 4 // 13 is wired to the flash chip on the C3
+#define BOOT_PIN 9
 #elif CONFIG_IDF_TARGET_ESP32S3
 #define WC_BOARD "ESP32-S3"
 #define WC_DEFAULT_LED_PIN 13
+#define BOOT_PIN 0
 #else
 #define WC_BOARD "ESP32"
 #define WC_DEFAULT_LED_PIN 13
+#define BOOT_PIN 0 // the BOOT button on the board; held 3 s, the clock opens its setup network
 #endif
 #ifndef LED_PIN
 #define LED_PIN WC_DEFAULT_LED_PIN

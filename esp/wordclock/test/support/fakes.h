@@ -95,6 +95,7 @@ struct FakeRadio : wc::Radio {
     pendingOk_ = false;
     for (const auto &n : networks) pendingOk_ = pendingOk_ || (n.ssid == ssid && n.password == password);
     if (accepts) pendingOk_ = accepts(ssid, password);
+    if (failJoins > 0) failJoins--, pendingOk_ = false;
     readyAt_ = now + joinDelayMs;
   }
   bool connected() override {
@@ -114,6 +115,23 @@ struct FakeRadio : wc::Radio {
   }
   void drop() {  // the link is lost, as when the router restarts; nothing brings it back but a join
     settle();
+    linked_ = lingering_ = pending_ = false;
+  }
+  // The setup network
+  bool apOpen = false;
+  std::string apSsid;
+  int apClients = 0;  // devices on it, while it is open
+  int stopJoins = 0;
+  int failJoins = 0;  // this many of the next joins fail whatever the password, as a missed handshake does
+  void openAccessPoint(const std::string &name) override {
+    apOpen = true;
+    apSsid = name;
+  }
+  void closeAccessPoint() override { apOpen = false; }
+  int accessPointClients() override { return apOpen ? apClients : 0; }
+  void stopJoining() override {
+    settle();
+    stopJoins++;
     linked_ = lingering_ = pending_ = false;
   }
   void startScan() override {
@@ -158,19 +176,21 @@ struct FakePlatform : wc::Platform {
   void applyTimezone(const std::string &posix) override { applied.push_back(posix); }
 };
 
-// A whole clock on fakes: on "Home", 13:05, GIF loaded.
+// A whole clock on fakes: on "Home" (unless given other defaults), 13:05, GIF loaded.
 struct ClockRig {
   FakeDisplay display;
   FakeRadio radio;
   MemoryStore store;
   FakePlatform platform;
   FakeGif gif;
-  wc::Settings defaults{"Home", "homepass1", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100};
+  static wc::Settings home() { return {"Home", "homepass1", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100}; }
+  static wc::Settings noNetwork() { return {"", "", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100}; }
+  wc::Settings defaults;
   int picks = 0;
   wc::App app{display, radio, store, platform, &gif, defaults, [this] { return wc::COLORS[picks++ % wc::COLOR_COUNT]; }};
   uint32_t now = 0;
 
-  explicit ClockRig(uint32_t start = 0) : now(start) {
+  explicit ClockRig(uint32_t start = 0, const wc::Settings &d = home()) : defaults(d), now(start) {
     radio.networks = {{"Home", "homepass1", -50, true}, {"Cafe", "kawa12345", -60, true}, {"Free", "", -70, false}};
     radio.scanResults = {{"Home", -50, true}, {"Cafe", -60, true}, {"Free", -70, false}};
     radio.now = now;

@@ -14,6 +14,7 @@
 #include "api.h"
 #include "app.h"
 #include "defaults.h"
+#include "hold_button.h"
 #include "version.h"
 #include "web_assets.h"
 
@@ -26,6 +27,7 @@ static EspRadio radio;
 static NvsStore store;
 static EspPlatform platform;
 static GifPlayer gifPlayer;
+static wc::HoldButton bootButton;
 
 static wc::App app(display, radio, store, platform, &gifPlayer,
                    wc::Settings{WIFI_SSID, WIFI_PASSWORD, TIMEZONE_NAME, TIMEZONE, 100},
@@ -48,10 +50,12 @@ void setup()
   snprintf(hostname, sizeof hostname, "wordclock-%04x", tail);
   snprintf(apSsid, sizeof apSsid, "WordClock-%04X", tail);
 
+  pinMode(BOOT_PIN, INPUT_PULLUP);
   radio.begin(hostname);
   // Starts the time sync. It also sets the zone to UTC, so it has to come before app.begin(),
   // which puts the stored zone back.
   configTzTime("UTC0", "pool.ntp.org");
+  app.setupNetworkName(apSsid);
   app.begin(millis());
 
   api = new wc::Api(app, wc::Info{WC_BOARD, hostname, apSsid, WC_VERSION}, WEB_ASSETS, WEB_ASSET_COUNT);
@@ -72,7 +76,21 @@ void setup()
 void loop()
 {
   uint32_t now = millis();
+  if (bootButton.update(digitalRead(BOOT_PIN) == LOW, now))
+  {
+    SERIAL_PRINTLN("BOOT held: forgetting the Wi-Fi");
+    app.forgetWifi(now);
+  }
   app.loopStep(now);
+  radio.service();
+
+  static bool setupShown = false;
+  if (app.setupMode() != setupShown)
+  {
+    setupShown = !setupShown;
+    SERIAL_PRINT(setupShown ? "Setup network open: " : "Setup network closed");
+    SERIAL_PRINTLN(setupShown ? (String(apSsid) + ", http://192.168.4.1/").c_str() : "");
+  }
 
   static uint32_t seenAddresses = 0;
   if (radio.addressCount() != seenAddresses && radio.connected())

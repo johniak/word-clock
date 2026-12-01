@@ -1,7 +1,9 @@
 // The clock without the chip: the same app, API and page as the firmware, on pretend LEDs and a pretend
 // radio, behind a small HTTP server. For development and for tools/api_contract_test.py.
 //
-//   pio run -e sim && .pio/build/sim/program [port] [address]      (default: 8081 on 127.0.0.1)
+//   pio run -e sim && .pio/build/sim/program [port] [address] [--setup]   (default: 8081 on 127.0.0.1)
+//
+// --setup starts it as a clock with no network, in setup mode, as if a phone were on its setup network.
 //
 // The pretend Wi-Fi behaves like the Raspberry Pi's development mode: the same five networks, and any
 // password of 8 or more characters works unless it contains "wrong".
@@ -21,6 +23,7 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "api.h"
 #include "app.h"
@@ -176,8 +179,14 @@ void serve(int fd, wc::Api *api) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  int port = argc > 1 ? atoi(argv[1]) : 8081;
-  const char *address = argc > 2 ? argv[2] : "127.0.0.1";
+  std::vector<const char *> args;
+  bool setup = false;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--setup") == 0) setup = true;
+    else args.push_back(argv[i]);
+  }
+  int port = args.size() > 0 ? atoi(args[0]) : 8081;
+  const char *address = args.size() > 1 ? args[1] : "127.0.0.1";
   signal(SIGPIPE, SIG_IGN);
 
   static FakeDisplay display;
@@ -192,12 +201,15 @@ int main(int argc, char **argv) {
     return open || (password.size() >= 8 && password.find("wrong") == std::string::npos);
   };
   wc::Settings defaults{"Kowalscy-5G", "development", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100};
+  if (setup) defaults.ssid = defaults.password = "";
+  radio.apClients = 1;  // a phone is on the setup network whenever it is open
 
   srand((unsigned)time(nullptr));
   static wc::App app(display, radio, store, platform, nullptr, defaults,
                      [] { return wc::COLORS[rand() % wc::COLOR_COUNT]; });
   static wc::Api api(app, wc::Info{"ESP32 simulator", "wordclock-sim", "WordClock-SIM", WC_VERSION}, WEB_ASSETS,
                      WEB_ASSET_COUNT);
+  app.setupNetworkName("WordClock-SIM");
   app.begin(nowMs());
   std::thread([] {
     while (true) {

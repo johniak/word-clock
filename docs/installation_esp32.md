@@ -8,15 +8,13 @@ You need Visual Studio Code with [PlatformIO](https://platformio.org/) installed
 
    Open the `esp/wordclock/` directory in PlatformIO.
 
-1. **Tell the clock your Wi‑Fi**
+1. **Tell the clock your Wi‑Fi (optional)**
 
-   Make a copy of `esp/wordclock/src/config.h.example`, name it `esp/wordclock/src/config.h`, and put your Wi‑Fi name and password in it.
+   You can skip this: a clock without a network opens its own Wi‑Fi network, and you set it up from your phone (see *The clock's own network* below). To build your network in instead, make a copy of `esp/wordclock/src/config.h.example`, name it `esp/wordclock/src/config.h`, and put your Wi‑Fi name and password in it.
 
    `config.h` only gives the clock the values it starts with. Everything else (time zone, brightness, later also another Wi‑Fi network) you can change on the clock's web page, and the clock keeps what you set there, also after a firmware update.
 
-   The firmware builds without `config.h` too, but a clock with no Wi‑Fi network cannot be reached yet: setting it up through the clock's own Wi‑Fi network is the next step of the project.
-
-   A network you set on the page later is kept on the clock and tried first. If the clock cannot join it, it tries the one from `config.h` half a minute later. So to move a clock to a new router, put the new network in `config.h` and upload again. To wipe everything the clock has stored, run `pio run -e esp32 -t erase` and upload again.
+   A network you set on the page later is kept on the clock and tried first. If the clock cannot join it, it tries the one from `config.h` half a minute later. To move a clock to a new router, use its own network (below), or put the new network in `config.h` and upload again. To wipe everything the clock has stored, run `pio run -e esp32 -t erase` and upload again.
 
    Coming from an older version? `GMT_OFFSET_SEC` and `DAYLIGHT_OFFSET_SEC` are gone. The build stops with a message until you replace them with `TIMEZONE` and `TIMEZONE_NAME` as in `config.h.example`.
 
@@ -49,6 +47,18 @@ You need Visual Studio Code with [PlatformIO](https://platformio.org/) installed
 
    The LEDs stay dark until the clock has the time from the internet, which takes a few seconds after it joins the Wi‑Fi.
 
+## The clock's own network
+
+When the clock has no Wi‑Fi it opens its own open network, `WordClock-XXXX` (the same four characters as its `wordclock-xxxx` name):
+
+- right after it starts, if it has no network at all;
+- after 3 minutes without its network (a new router, a changed password, or a router that comes back after a power cut);
+- at once when you hold the **BOOT** button on the board for 3 seconds. The clock then forgets the network set on its page. A network from `config.h` is not forgotten: it is built into the firmware.
+
+Join `WordClock-XXXX` with your phone. The clock's page opens by itself (if it does not, open `http://192.168.4.1/`). Pick your home network, type its password, check the city and tap **Save and connect**. When the clock has joined, its network closes and your phone goes back to your home network; the clock is then at `http://wordclock-xxxx.local/`.
+
+While its network is open and nobody is connected to it, the clock tries its old network every 5 minutes (every 30 minutes if something stays connected). Once it is back on it, its own network closes a minute after the last phone left.
+
 ## Development without an ESP32
 
 What the clock does (the words, the tests, the Wi‑Fi rules, the web API) lives in `esp/wordclock/lib/clockcore` and runs on a computer too.
@@ -59,7 +69,7 @@ pio test -e native                                 # the tests
 pio run -e sim && .pio/build/sim/program 8081      # the clock with pretend LEDs and pretend Wi‑Fi
 ```
 
-Then open http://localhost:8081. In the simulator any Wi‑Fi password of 8 or more characters works, unless it contains `wrong`.
+Then open http://localhost:8081. In the simulator any Wi‑Fi password of 8 or more characters works, unless it contains `wrong`. Add `--setup` to start it as a clock with no network, showing the first-setup steps.
 
 Check a simulator or a real clock against the API the page expects:
 

@@ -50,5 +50,13 @@ jobs:
             sleep 0.2
           done
           python3 tools/api_contract_test.py http://127.0.0.1:8081 --write
+      - name: API contract against the simulator in setup mode
+        run: |
+          esp/wordclock/.pio/build/sim/program 8082 --setup &
+          for i in $(seq 1 50); do
+            curl -s -o /dev/null http://127.0.0.1:8082/api/info && break
+            sleep 0.2
+          done
+          python3 tools/api_contract_test.py http://127.0.0.1:8082 --write
       - name: Requests that arrive in pieces
         run: python3 -m unittest esp/wordclock/scripts/test_sim.py

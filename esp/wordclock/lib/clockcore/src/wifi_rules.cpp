@@ -15,11 +15,30 @@ bool Wifi::hasFallback() const {
   return !fallbackSsid_.empty() && (fallbackSsid_ != settings_.ssid || fallbackPassword_ != settings_.password);
 }
 
+void Wifi::accessPoint(const std::string &ssid) { apSsid_ = ssid; }
+
 void Wifi::begin(uint32_t nowMs) {
-  lastOnlineOrTryMs_ = nowMs;
-  if (settings_.ssid.empty()) return;
+  lastOnlineOrTryMs_ = lastOnlineMs_ = nowMs;
+  if (settings_.ssid.empty()) {
+    if (!hasFallback()) openSetup(nowMs);  // nothing to join: straight to the setup network
+    return;
+  }
   join(settings_.ssid, settings_.password);
   fallbackNext_ = hasFallback();
+}
+
+bool Wifi::nextNetwork(std::string &ssid, std::string &password) {
+  if (!settings_.ssid.empty() && !(fallbackNext_ && hasFallback())) {
+    ssid = settings_.ssid;
+    password = settings_.password;
+    fallbackNext_ = hasFallback();
+    return true;
+  }
+  if (!hasFallback()) return false;
+  ssid = fallbackSsid_;
+  password = fallbackPassword_;
+  fallbackNext_ = false;
+  return true;
 }
 
 // Nobody is changing the network: if the clock is off it, join again every REJOIN_MS, the saved network
@@ -31,14 +50,92 @@ void Wifi::stayOnline(uint32_t nowMs) {
     fallbackNext_ = false;  // after a lost link the saved network comes first
     return;
   }
-  if (settings_.ssid.empty() || scanRunning_ || uint32_t(nowMs - lastOnlineOrTryMs_) < REJOIN_MS) return;
+  if (scanRunning_ || uint32_t(nowMs - lastOnlineOrTryMs_) < REJOIN_MS) return;
+  std::string ssid, password;
+  if (!nextNetwork(ssid, password)) return;
   lastOnlineOrTryMs_ = nowMs;
-  if (fallbackNext_ && hasFallback()) {
-    join(fallbackSsid_, fallbackPassword_);
-    fallbackNext_ = false;
-  } else {
-    join(settings_.ssid, settings_.password);
-    fallbackNext_ = hasFallback();
+  join(ssid, password);
+}
+
+void Wifi::openSetup(uint32_t nowMs) {
+  if (apSsid_.empty()) return;
+  // A radio still hunting for a router would keep moving the setup network off its channel
+  if (!radio_.connected()) radio_.stopJoining();
+  radio_.openAccessPoint(apSsid_);
+  apOpen_ = true;
+  lastClientMs_ = quietSinceMs_ = lastRetryMs_ = nowMs;
+  retrying_ = finishWanted_ = false;
+}
+
+void Wifi::closeSetup(uint32_t nowMs) {
+  radio_.closeAccessPoint();
+  apOpen_ = retrying_ = finishWanted_ = false;
+  lastOnlineOrTryMs_ = lastOnlineMs_ = nowMs;
+}
+
+void Wifi::finishSetup(uint32_t nowMs) {
+  if (!apOpen_) return;
+  finishWanted_ = true;
+  finishAtMs_ = nowMs + FINISH_DELAY_MS;
+}
+
+void Wifi::forget(uint32_t) { forgetWanted_ = true; }
+
+void Wifi::forgetNow(uint32_t nowMs) {
+  saveWifi(store_, "", "");  // read back as "nothing saved": the network from config.h takes its place
+  settings_.ssid.clear();
+  settings_.password.clear();
+  workingSsid_.clear();
+  workingPassword_.clear();
+  fallbackNext_ = false;
+  if (stage_ != Stage::None) {
+    stage_ = Stage::None;
+    state_.phase = WifiPhase::Failed;
+  }
+  radio_.stopJoining();
+  if (!apOpen_) openSetup(nowMs);
+}
+
+// The setup network is open. Close it once it has done its job; while nobody uses it, look for the old
+// network now and then.
+void Wifi::setupStep(uint32_t nowMs) {
+  bool connected = radio_.connected();
+  int clients = radio_.accessPointClients();
+  if (clients > 0) lastClientMs_ = quietSinceMs_ = nowMs;
+
+  if (retrying_) {
+    if (joined()) {
+      retrying_ = false;
+    } else if (clients > retryClients_ || uint32_t(nowMs - retryStartMs_) >= SETUP_TRY_MS) {
+      radio_.stopJoining();  // a phone arrived, or the old network is still not there
+      retrying_ = false;
+      quietSinceMs_ = nowMs;
+    }
+  }
+  if (stage_ != Stage::None) return;
+
+  if (finishWanted_ && int32_t(nowMs - finishAtMs_) >= 0) {
+    finishWanted_ = false;
+    if (connected) closeSetup(nowMs);
+    return;
+  }
+  if (connected && !retrying_ && uint32_t(nowMs - lastClientMs_) >= SETUP_IDLE_MS) {
+    closeSetup(nowMs);
+    return;
+  }
+  // With nobody on it, every few minutes. A device that stays on it (a laptop that remembers the open
+  // network) must not keep the clock off its router for good, so now and then also with one.
+  bool quietTurn = clients == 0 && uint32_t(nowMs - quietSinceMs_) >= SETUP_RETRY_MS;
+  bool forcedTurn = uint32_t(nowMs - lastRetryMs_) >= SETUP_FORCED_RETRY_MS;
+  if (!connected && !retrying_ && !scanWanted_ && !scanRunning_ && (quietTurn || forcedTurn)) {
+    quietSinceMs_ = lastRetryMs_ = nowMs;
+    retryClients_ = clients;
+    std::string ssid, password;
+    if (nextNetwork(ssid, password)) {
+      join(ssid, password);
+      retrying_ = true;
+      retryStartMs_ = nowMs;
+    }
   }
 }
 
@@ -66,6 +163,10 @@ bool Wifi::change(const std::string &ssid, const std::string &password, uint32_t
 }
 
 void Wifi::step(uint32_t nowMs) {
+  if (forgetWanted_) {
+    forgetWanted_ = false;
+    forgetNow(nowMs);
+  }
   if (scanWanted_ && stage_ == Stage::None) {
     scanWanted_ = false;
     scanRunning_ = true;
@@ -89,14 +190,14 @@ void Wifi::step(uint32_t nowMs) {
   uint32_t elapsed = nowMs - stageStartMs_;
   switch (stage_) {
     case Stage::None:
-      stayOnline(nowMs);
+      if (!apOpen_) stayOnline(nowMs);
       break;
     case Stage::Waiting:
       // The radio cannot join while it scans; a scan ends within SCAN_TIMEOUT_MS
       if (elapsed >= CHANGE_START_MS && !scanRunning_) {
         join(newSsid_, newPassword_);
         stage_ = Stage::Trying;
-        stageStartMs_ = nowMs;
+        stageStartMs_ = attemptMs_ = nowMs;
       }
       break;
     case Stage::Trying:
@@ -106,6 +207,12 @@ void Wifi::step(uint32_t nowMs) {
         settings_.password = newPassword_;
         state_ = {WifiPhase::Connected, newSsid_, radio_.ip()};
         stage_ = Stage::None;
+      } else if (elapsed >= CONNECT_WAIT_MS && apOpen_) {
+        // In setup there is no way back: the old network is the one that was not working
+        radio_.stopJoining();
+        state_.phase = WifiPhase::Failed;
+        stage_ = Stage::None;
+        quietSinceMs_ = nowMs;
       } else if (elapsed >= CONNECT_WAIT_MS) {
         bool worked = !workingSsid_.empty();
         if (!worked && settings_.ssid.empty()) {
@@ -119,6 +226,11 @@ void Wifi::step(uint32_t nowMs) {
           stage_ = Stage::GoingBack;
           stageStartMs_ = nowMs;
         }
+      } else if (apOpen_ && !radio_.connected() && uint32_t(nowMs - attemptMs_) >= SETUP_JOIN_AGAIN_MS) {
+        // The radio does not reconnect by itself while the setup network is open, and one missed
+        // handshake must not read as a wrong password
+        join(newSsid_, newPassword_);
+        attemptMs_ = nowMs;
       }
       break;
     case Stage::GoingBack:
@@ -130,6 +242,10 @@ void Wifi::step(uint32_t nowMs) {
   }
 
   if (stage_ != Stage::None) lastOnlineOrTryMs_ = nowMs;  // a change does its own joins; rejoins wait their turn after it
+
+  if (apOpen_) setupStep(nowMs);
+  if (radio_.connected() || stage_ != Stage::None) lastOnlineMs_ = nowMs;  // a change is not "off the network"
+  else if (!apOpen_ && uint32_t(nowMs - lastOnlineMs_) >= SETUP_AFTER_MS) openSetup(nowMs);
 
   status_.connected = radio_.connected();
   status_.ssid = status_.connected ? radio_.ssid() : "";

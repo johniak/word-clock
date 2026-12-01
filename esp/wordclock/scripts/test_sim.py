@@ -148,3 +148,40 @@ class ClockSocketTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(CLOCK_URL, "starts its own simulator with no network")
+@unittest.skipUnless(os.path.exists(BINARY), "build the simulator first: pio run -e sim")
+class SetupModeTest(unittest.TestCase):
+    """A clock with no network: the wizard's calls, as the page makes them."""
+
+    def setUp(self):
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, str(self.port), "--setup"], stdout=subprocess.PIPE)
+        self.process.stdout.readline()
+
+    def tearDown(self):
+        self.process.terminate()
+        self.process.wait(5)
+        self.process.stdout.close()
+
+    def call(self, path, body=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+
+    def test_setup_joins_a_network_and_closes(self):
+        self.assertEqual(self.call("/api/info")["mode"], "setup")
+        self.assertEqual(self.call("/api/wifi", {"ssid": "Pracownia", "password": "pracownia1"}), {"ok": True})
+        deadline = time.time() + 20
+        while self.call("/api/wifi/state")["state"] == "connecting" and time.time() < deadline:
+            time.sleep(0.3)
+        self.assertEqual(self.call("/api/wifi/state")["state"], "connected")
+        self.assertEqual(self.call("/api/info")["mode"], "setup")  # the phone is still on it
+        self.assertEqual(self.call("/api/setup/finish", {}), {"ok": True})
+        deadline = time.time() + 6
+        while self.call("/api/info")["mode"] == "setup" and time.time() < deadline:
+            time.sleep(0.3)
+        self.assertEqual(self.call("/api/info")["mode"], "normal")
