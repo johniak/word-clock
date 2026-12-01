@@ -3,8 +3,8 @@
 
 #define MAX_GIF_SIZE 32768 // 32KB limit
 
-NetworkManager::NetworkManager(char *ssid, char *password, long gmtOffset_sec, int daylightOffset_sec)
-    : ssid(ssid), password(password), gmtOffset_sec(gmtOffset_sec), daylightOffset_sec(daylightOffset_sec), lastSyncTime(0), gifBuffer(nullptr), gifBufferSize(0) {}
+NetworkManager::NetworkManager(char *ssid, char *password, const char *timezone)
+    : ssid(ssid), password(password), timezone(timezone), lastSyncTime(0), gifBuffer(nullptr), gifBufferSize(0) {}
 
 void NetworkManager::setup()
 {
@@ -31,7 +31,7 @@ void NetworkManager::update()
 void NetworkManager::syncTimeWithNTP()
 {
     const char *ntpServer = "pool.ntp.org";
-    configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
+    configTzTime(timezone, ntpServer);
 
     struct tm timeinfo;
     if (!getLocalTime(&timeinfo))

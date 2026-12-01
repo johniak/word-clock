@@ -1,4 +1,8 @@
 # Word Clock Project
+
+> [!IMPORTANT]
+> **ESP32 time zone setting changed.** Older ESP32 builds switched daylight saving time on the wrong dates outside the US, e.g. in Poland (see [#17](https://github.com/johniak/word-clock/issues/17)). The ESP32 config now uses a single `TIMEZONE` POSIX TZ string instead of `GMT_OFFSET_SEC` / `DAYLIGHT_OFFSET_SEC`. If you already have a `config.h`, replace those two lines with e.g. `#define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"` (Poland / most of the EU) and re-upload. See [ESP32 installation](docs/installation_esp32.md).
+
 ## Overview
 The Word Clock project features two main platforms: ESP32 and Raspberry Pi. This project allows you to display the time in a creative word format and includes functionalities for handling GIF animations.
 

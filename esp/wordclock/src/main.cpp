@@ -6,7 +6,7 @@
 #include "GifPlayer.h"
 #include "WordClock.h"
 
-NetworkManager networkManager(WIFI_SSID, WIFI_PASSWORD, GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC);
+NetworkManager networkManager(WIFI_SSID, WIFI_PASSWORD, TIMEZONE);
 ClockDisplayHAL clockDisplayHAL(LED_PIN, 255);
 GifPlayer gifPlayer(&clockDisplayHAL);
 WordClock wordClock(&clockDisplayHAL, &networkManager, &gifPlayer);
