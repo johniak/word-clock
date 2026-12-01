@@ -1,7 +1,7 @@
 # Word Clock Project
 
 > [!IMPORTANT]
-> **ESP32 time zone setting changed.** Older ESP32 builds switched daylight saving time on the wrong dates outside the US, e.g. in Poland (see [#17](https://github.com/johniak/word-clock/issues/17)). The ESP32 config now uses a single `TIMEZONE` POSIX TZ string instead of `GMT_OFFSET_SEC` / `DAYLIGHT_OFFSET_SEC`. If you already have a `config.h`, replace those two lines with e.g. `#define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"` (Poland / most of the EU) and re-upload. See [ESP32 installation](docs/installation_esp32.md).
+> **ESP32 time zone setting changed.** Older ESP32 builds switched daylight saving time on the wrong dates outside the US, e.g. in Poland (see [#17](https://github.com/johniak/word-clock/issues/17)). The ESP32 config now uses a `TIMEZONE` POSIX TZ string (with its name in `TIMEZONE_NAME`) instead of `GMT_OFFSET_SEC` / `DAYLIGHT_OFFSET_SEC`. If you already have a `config.h`, replace those two lines with the two from `config.h.example` and re-upload; after that the time zone can be changed on the clock's web page. See [ESP32 installation](docs/installation_esp32.md).
 
 ## Overview
 The Word Clock project features two main platforms: ESP32 and Raspberry Pi. This project allows you to display the time in a creative word format and includes functionalities for handling GIF animations.
@@ -54,9 +54,9 @@ The clock has its own web page. Open it from any phone or computer on the same n
 - set the brightness,
 - test every LED, every word and the hourly animation.
 
-The page is the same on the Raspberry Pi and the ESP32: one set of files in [`web/`](web/) and one JSON API that both clocks answer. The Raspberry Pi version is available now. The ESP32 version and the first setup through the clock's own Wi‑Fi network are coming next.
+The page is the same on the Raspberry Pi and the ESP32: one set of files in [`web/`](web/) and one JSON API that both clocks answer. The Raspberry Pi version is available now. The ESP32 version is written and passes the same API tests on a simulator, but has not been confirmed on a real clock yet. The first setup through the clock's own Wi‑Fi network is coming next; until then the ESP32 gets its first Wi‑Fi network from `config.h`, and the Raspberry Pi from Raspberry Pi OS.
 
-To try the page without a clock, open `web/index.html` in a browser, or run the Raspberry Pi code on your computer with `--dev` (see [Raspberry Pi installation](docs/installation_raspberry.md#development-without-a-raspberry-pi)). `tools/api_contract_test.py` checks that a clock answers the API the way the page expects.
+To try the page without a clock, open `web/index.html` in a browser, run the Raspberry Pi code on your computer with `--dev` (see [Raspberry Pi installation](docs/installation_raspberry.md#development-without-a-raspberry-pi)), or run the ESP32 simulator (see [ESP32 installation](docs/installation_esp32.md#development-without-an-esp32)). `tools/api_contract_test.py` checks that a clock answers the API the way the page expects.
 
 The idea of configuring the clock from a web page comes from [bmellink's fork](https://github.com/bmellink/word-clock) (see [#11](https://github.com/johniak/word-clock/issues/11)). Thank you!
 
@@ -98,7 +98,7 @@ The `sync.sh` script is included to help synchronize files between a source dire
 ## Notes
 
 - Ensure that your Raspberry Pi has a stable internet connection for the initial setup and for the synchronization process.
-- For the ESP32, make sure you have the correct board selected in PlatformIO.
+- For the ESP32, make sure you build for your chip (`esp32`, `esp32s3` or `esp32c3`) in PlatformIO.
 
 Legal:
 The provided project, including all instructions and materials, is shared for informational purposes only and is offered without any express or implied warranties. I disclaim all liability for any damages, losses, or injuries that may occur as a result of using, modifying, or following the instructions in this project. The project is shared 'as is,' and I make no guarantees regarding its functionality or suitability for any particular purpose. Use this project at your own risk, and be aware that results may vary based on individual implementation.

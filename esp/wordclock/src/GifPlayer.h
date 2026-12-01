@@ -1,23 +1,29 @@
+// The hourly animation: a small GIF downloaded once and played on the LEDs frame by frame.
 #ifndef GIF_PLAYER_H
 #define GIF_PLAYER_H
 
-#include <Arduino.h>
 #include <AnimatedGIF.h>
-#include "ClockDisplayHAL.h"
+#include <Arduino.h>
 
-class GifPlayer
+#include "tests.h"
+
+class GifPlayer : public wc::GifSource
 {
 public:
-    GifPlayer(ClockDisplayHAL *clockDisplayHAL);
-    bool loadGIF(uint8_t *gifBuffer, size_t gifSize);
-    void playGIF(unsigned long durationMs);
+    GifPlayer();
+    bool download(const char *url); // blocks for the length of the download; loop task only
+
+    bool available() override { return loaded; }
+    void restart() override;
+    int drawFrame(wc::Display &display) override;
 
 private:
-    ClockDisplayHAL *clockDisplayHAL;
-    AnimatedGIF gif;
     static void GIFDraw(GIFDRAW *pDraw);
 
-    static GifPlayer *instance;
+    AnimatedGIF gif;
+    uint8_t *buffer = nullptr;
+    bool loaded = false;
+    wc::Display *target = nullptr;
 };
 
 #endif

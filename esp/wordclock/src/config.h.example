@@ -1,14 +1,19 @@
+// Optional. Copy to config.h to give a clock the values it starts with.
+// Without config.h the firmware builds with no Wi-Fi network, Europe/Warsaw and the default LED pin.
+// Whatever is changed later on the clock's web page is kept on the clock and wins over this file.
 #ifndef CONFIG_H
 #define CONFIG_H
 
 #define WIFI_SSID ""
 #define WIFI_PASSWORD ""
-#define USE_SERIAL 1
-#define LED_PIN 13
+#define USE_SERIAL 1 // log on the serial port at 115200 baud
 
-// POSIX TZ string: UTC offset plus the rules for when daylight saving time starts and ends.
-// Europe/Warsaw (and most of the EU): CET/CEST, DST from the last Sunday of March to the last Sunday of October.
-// Find the string for your zone here: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
+// The pin the LED strip's data line is on. Default: 13 on ESP32 and ESP32-S3, 4 on ESP32-C3.
+// #define LED_PIN 13
+
+// The time zone: its name and its POSIX TZ string (UTC offset plus the daylight saving rules). Define both.
+// Find them for your zone here: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
+#define TIMEZONE_NAME "Europe/Warsaw"
 #define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"
 
 #endif

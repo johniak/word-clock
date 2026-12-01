@@ -4,3 +4,5 @@
 .vscode/launch.json
 .vscode/ipch
 config.h
+include/web_assets.h
+include/version.h

@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+jobs:
+  pi:
+    name: Raspberry Pi tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    # In a container, because the runner no longer offers Python 3.9, the oldest one the clock supports
+    container: python:${{ matrix.python }}
+    strategy:
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s raspberry-pi/tests
+
+  esp32:
+    name: ESP32 tests and builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('esp/wordclock/platformio.ini') }}
+      - run: pip install platformio==6.1.18
+      - name: Page embedding script
+        run: python3 -m unittest esp/wordclock/scripts/test_embed_web.py
+      - name: Clock logic on the computer
+        working-directory: esp/wordclock
+        run: pio test -e native
+      - name: Firmware for every chip (without config.h)
+        working-directory: esp/wordclock
+        run: pio run -e esp32 -e esp32s3 -e esp32c3
+      - name: Simulator
+        working-directory: esp/wordclock
+        run: pio run -e sim
+      - name: API contract against the simulator
+        run: |
+          esp/wordclock/.pio/build/sim/program 8081 &
+          for i in $(seq 1 50); do
+            curl -s -o /dev/null http://127.0.0.1:8081/api/info && break
+            sleep 0.2
+          done
+          python3 tools/api_contract_test.py http://127.0.0.1:8081 --write
+      - name: Requests that arrive in pieces
+        run: python3 -m unittest esp/wordclock/scripts/test_sim.py
