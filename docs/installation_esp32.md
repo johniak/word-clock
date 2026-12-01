@@ -57,7 +57,7 @@ When the clock has no Wi‑Fi it opens its own open network, `WordClock-XXXX` (t
 
 Join `WordClock-XXXX` with your phone. The clock's page opens by itself (if it does not, open `http://192.168.4.1/`). Pick your home network, type its password, check the city and tap **Save and connect**. When the clock has joined, its network closes and your phone goes back to your home network; the clock is then at `http://wordclock-xxxx.local/`.
 
-While its network is open and nobody is connected to it, the clock tries its old network every 5 minutes. Once it is back on it, its own network closes a minute after the last phone left.
+While its network is open and nobody is connected to it, the clock tries its old network every 5 minutes (every 30 minutes if something stays connected). Once it is back on it, its own network closes a minute after the last phone left.
 
 ## Development without an ESP32
 
