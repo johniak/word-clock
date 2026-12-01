@@ -8,6 +8,7 @@
 #include "display.h"
 #include "settings.h"
 #include "tests.h"
+#include "wifi.h"
 #include "words.h"
 
 struct FakeDisplay : wc::Display {
@@ -62,4 +63,75 @@ struct MemoryStore : wc::Store {
     writes++;
     return true;
   }
+};
+
+// A radio with scripted networks. Tests move `now` forward themselves.
+struct FakeRadio : wc::Radio {
+  struct Known {
+    std::string ssid, password;
+    int rssi;
+    bool secure;
+  };
+  std::vector<Known> networks;
+  std::vector<wc::Network> scanResults;  // what a scan returns, raw: may hold duplicates and hidden networks
+  uint32_t now = 0;
+  uint32_t joinDelayMs = 1500;
+  uint32_t lingerMs = 0;  // after join() the old link still looks up for this long, as it does on the chip
+  uint32_t scanDelayMs = 2000;
+  bool scanFails = false;
+  std::vector<std::string> joins;
+  int scans = 0;
+
+  void join(const std::string &ssid, const std::string &password) override {
+    settle();
+    joins.push_back(ssid);
+    if (linked_) lingerUntil_ = now + lingerMs, lingering_ = true;
+    pending_ = true;
+    pendingSsid_ = ssid;
+    pendingOk_ = false;
+    for (const auto &n : networks) pendingOk_ = pendingOk_ || (n.ssid == ssid && n.password == password);
+    readyAt_ = now + joinDelayMs;
+  }
+  bool connected() override {
+    settle();
+    return linked_;
+  }
+  uint32_t addressCount() override {
+    settle();
+    return addresses_;
+  }
+  std::string ssid() override { return connected() ? ssid_ : ""; }
+  std::string ip() override { return connected() ? "192.168.1." + std::to_string(40 + addresses_) : ""; }
+  int rssi() override {
+    for (const auto &n : networks)
+      if (n.ssid == ssid_) return n.rssi;
+    return 0;
+  }
+  void startScan() override {
+    scans++;
+    scanning_ = true;
+    scanStarted_ = now;
+  }
+  int scanDone(std::vector<wc::Network> &out) override {
+    if (!scanning_) return -1;
+    if (uint32_t(now - scanStarted_) < scanDelayMs) return 0;
+    scanning_ = false;
+    if (scanFails) return -1;
+    out = scanResults;
+    return 1;
+  }
+
+ private:
+  void settle() {
+    if (lingering_ && int32_t(now - lingerUntil_) >= 0) lingering_ = false, linked_ = false;
+    if (pending_ && int32_t(now - readyAt_) >= 0) {
+      pending_ = false;
+      lingering_ = false;
+      linked_ = pendingOk_;
+      if (pendingOk_) ssid_ = pendingSsid_, addresses_++;
+    }
+  }
+  bool linked_ = false, lingering_ = false, pending_ = false, pendingOk_ = false, scanning_ = false;
+  std::string ssid_, pendingSsid_;
+  uint32_t lingerUntil_ = 0, readyAt_ = 0, scanStarted_ = 0, addresses_ = 0;
 };
