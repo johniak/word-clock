@@ -41,3 +41,30 @@ int EspRadio::scanDone(std::vector<wc::Network> &out) {
   WiFi.scanDelete();
   return 1;
 }
+
+void EspRadio::openAccessPoint(const std::string &ssid) {
+  // Reconnecting by itself would take the radio off the setup network's channel at any moment
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(ssid.c_str());  // no password: an open network
+  // Every name is the clock: a phone's "is there internet?" check lands on the page, so it opens by itself
+  dns_.setErrorReplyCode(DNSReplyCode::NoError);
+  dns_.start(53, "*", WiFi.softAPIP());
+  apOpen_ = true;
+}
+
+void EspRadio::closeAccessPoint() {
+  dns_.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  apOpen_ = false;
+}
+
+int EspRadio::accessPointClients() { return apOpen_ ? WiFi.softAPgetStationNum() : 0; }
+
+void EspRadio::stopJoining() { WiFi.disconnect(false, true); }
+
+void EspRadio::service() {
+  if (apOpen_) dns_.processNextRequest();
+}
