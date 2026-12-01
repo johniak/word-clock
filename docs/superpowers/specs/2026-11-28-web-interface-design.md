@@ -1,7 +1,7 @@
 # Web interface for the word clock (ESP32 + Raspberry Pi)
 
 Date: 2026-11-28
-Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; step 3 (ESP32) in progress, plan in `docs/superpowers/plans/2026-12-01-web-interface-esp32.md`; step 4 to do.
+Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; step 3 (ESP32) built to the plan in `docs/superpowers/plans/2026-12-01-web-interface-esp32.md`, its checks on a real clock (the plan's "Done when" list) still to run; step 4 to do.
 
 ## Why
 
