@@ -1,6 +1,7 @@
 // Stand-ins for the chip, used by the native tests and by the simulator.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -82,6 +83,8 @@ struct FakeRadio : wc::Radio {
   bool scanFails = false;
   std::vector<std::string> joins;
   int scans = 0;
+  // If set, decides which passwords work, instead of the list above
+  std::function<bool(const std::string &ssid, const std::string &password)> accepts;
 
   void join(const std::string &ssid, const std::string &password) override {
     settle();
@@ -91,6 +94,7 @@ struct FakeRadio : wc::Radio {
     pendingSsid_ = ssid;
     pendingOk_ = false;
     for (const auto &n : networks) pendingOk_ = pendingOk_ || (n.ssid == ssid && n.password == password);
+    if (accepts) pendingOk_ = accepts(ssid, password);
     readyAt_ = now + joinDelayMs;
   }
   bool connected() override {
