@@ -1,7 +1,7 @@
 # Web interface for the word clock (ESP32 + Raspberry Pi)
 
 Date: 2026-11-28
-Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; step 3 (ESP32) built to the plan in `docs/superpowers/plans/2026-12-01-web-interface-esp32.md`, its checks on a real clock (the plan's "Done when" list) still to run; step 4 designed below (ESP32 first, then the Pi).
+Status: approved. Steps 1–2 (API, Raspberry Pi, page) done in PR #19; step 3 (ESP32) built to the plan in `docs/superpowers/plans/2026-12-01-web-interface-esp32.md`, its checks on a real clock (the plan's "Done when" list) still to run; step 4 designed below: the ESP32 half built to `docs/superpowers/plans/2026-12-01-setup-network-esp32.md` (its hardware checks still to run), the Pi half to do.
 
 ## Why
 
@@ -140,7 +140,7 @@ Added on 2026-12-01, so that the same binaries can later be installed from a bro
 - **Partition table `min_spiffs`:** two app slots of 1.9 MB each. The default table's 1.25 MB slots would be 80% full with the web server in, and the table can only be changed with a cable.
 - **`config.h` is optional.** Without it the firmware builds with no Wi‑Fi credentials, Europe/Warsaw and the chip's default LED pin (ESP32 and S3: 13; C3: 4, because 13 is a flash pin there). A `config.h` still overrides them. An old `config.h` (with `GMT_OFFSET_SEC`) stops the build with a message saying what to change, instead of silently moving the clock to another zone.
 - **Names:** hostname `wordclock-xxxx` and `ap_ssid` `WordClock-XXXX`, where `xxxx` is the last two bytes of the MAC address. The clock answers at `http://wordclock-xxxx.local/` (mDNS).
-- **Capabilities in step 3:** `wifi`, `timezone`, `brightness`, `tests`. `captive_portal` and `reset_button` come with step 4. `mode` is always `normal`.
+- **Capabilities in step 3:** `wifi`, `timezone`, `brightness`, `tests`; step 4 adds `captive_portal` and `reset_button`, and `mode` becomes `setup` while the setup network is open.
 - **Wi‑Fi no longer blocks the start.** The clock keeps trying its network in the background: while it is off the network it joins again every 30 s, the saved network and the one from `config.h` in turns (when they differ). The `config.h` network is used but not saved, so the saved one stays the first choice; this is the way to move a clock to a new router before step 4 brings the access point. A new network is saved only after the clock has joined it; a failed change goes back to the previous one. With no credentials at all the clock runs but is not reachable (until step 4's access point).
 - **Before the first time sync** the LEDs stay dark, `face` is `[]` and `time` is `"00:00"`.
 - **Brightness** defaults to 100, as the firmware has always run. The serial log moves from 9600 to 115200 baud.
