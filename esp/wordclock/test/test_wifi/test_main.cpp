@@ -530,6 +530,215 @@ void test_works_across_millis_wrap() {
   TEST_ASSERT_EQUAL_STRING("connected", phase(r.wifi));
 }
 
+/* The clock's own setup network ------------------------------------------------------------------ */
+
+static void noNetwork(Rig &r) {  // a clock with nothing saved and nothing in config.h
+  r.settings.ssid = "";
+  r.settings.password = "";
+  r.wifi.accessPoint("WordClock-TEST");
+  r.wifi.begin(r.now);
+  r.run(1000);
+}
+
+static void routerOff(Rig &r) {
+  r.radio.networks.erase(r.radio.networks.begin());  // "Home"
+  r.radio.drop();
+}
+
+static void routerOn(Rig &r) { r.radio.networks.insert(r.radio.networks.begin(), {"Home", "homepass1", -50, true}); }
+
+static void lostItsNetwork(Rig &r) {  // on "Home", then the router went away long enough to open setup
+  r.wifi.accessPoint("WordClock-TEST");
+  r.online();
+  routerOff(r);
+  r.run(Wifi::SETUP_AFTER_MS + 1000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+}
+
+void test_no_network_opens_setup_at_start() {
+  Rig r;
+  noNetwork(r);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  TEST_ASSERT_TRUE(r.radio.apOpen);
+  TEST_ASSERT_EQUAL_STRING("WordClock-TEST", r.radio.apSsid.c_str());
+  TEST_ASSERT_EQUAL(0, r.radio.joins.size());
+}
+
+void test_without_a_name_setup_never_opens() {
+  Rig r;
+  r.settings.ssid = "";
+  r.wifi.begin(r.now);
+  r.run(400000, 1000);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+  TEST_ASSERT_FALSE(r.radio.apOpen);
+}
+
+void test_lost_network_opens_setup_after_three_minutes() {
+  Rig r;
+  r.wifi.accessPoint("WordClock-TEST");
+  r.online();
+  routerOff(r);
+  r.run(Wifi::SETUP_AFTER_MS - 1000);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+  r.run(2000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  TEST_ASSERT_TRUE(r.radio.apOpen);
+}
+
+void test_failed_change_in_normal_mode_does_not_open_setup_early() {
+  Rig r;
+  r.wifi.accessPoint("WordClock-TEST");
+  r.online();
+  routerOff(r);
+  r.run(150000);
+  r.wifi.change("Cafe", "wrong-password", r.now);
+  r.settle();
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));
+  r.run(Wifi::SETUP_AFTER_MS - 10000);  // the count starts again after the change
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+  r.run(15000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+}
+
+void test_setup_retries_every_five_minutes_only_without_clients() {
+  Rig r;
+  lostItsNetwork(r);
+  r.radio.apClients = 1;
+  size_t joins = r.radio.joins.size();
+  r.run(600000, 1000);
+  TEST_ASSERT_EQUAL(joins, r.radio.joins.size());
+  r.radio.apClients = 0;  // the phone left: five minutes with nobody, then a try
+  r.run(Wifi::SETUP_RETRY_MS - 1000);
+  TEST_ASSERT_EQUAL(joins, r.radio.joins.size());
+  r.run(2000);
+  TEST_ASSERT_EQUAL(joins + 1, r.radio.joins.size());
+  TEST_ASSERT_EQUAL_STRING("Home", r.radio.joins.back().c_str());
+}
+
+void test_retry_that_fails_stops_joining() {
+  Rig r;
+  lostItsNetwork(r);
+  size_t joins = r.radio.joins.size();
+  r.run(Wifi::SETUP_RETRY_MS + 200);
+  TEST_ASSERT_EQUAL(joins + 1, r.radio.joins.size());
+  int stops = r.radio.stopJoins;
+  r.run(Wifi::SETUP_TRY_MS - 2000);  // the try began up to 1.5 s before the last run ended
+  TEST_ASSERT_EQUAL(stops, r.radio.stopJoins);
+  r.run(3000);
+  TEST_ASSERT_EQUAL(stops + 1, r.radio.stopJoins);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+}
+
+void test_client_arriving_mid_retry_stops_it() {
+  Rig r;
+  lostItsNetwork(r);
+  r.run(Wifi::SETUP_RETRY_MS + 200);
+  int stops = r.radio.stopJoins;
+  r.radio.apClients = 1;
+  r.run(200);
+  TEST_ASSERT_EQUAL(stops + 1, r.radio.stopJoins);
+}
+
+void test_router_back_closes_setup() {
+  Rig r;
+  lostItsNetwork(r);
+  routerOn(r);
+  r.run(Wifi::SETUP_RETRY_MS + 3000);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());  // nobody has been on it for far longer than a minute
+  TEST_ASSERT_FALSE(r.radio.apOpen);
+}
+
+void test_change_in_setup_saves_and_finish_closes_after_three_seconds() {
+  Rig r;
+  noNetwork(r);
+  r.radio.apClients = 1;
+  r.wifi.change("Cafe", "kawa12345", r.now);
+  r.settle();
+  TEST_ASSERT_EQUAL_STRING("connected", phase(r.wifi));
+  TEST_ASSERT_EQUAL_STRING("Cafe\nkawa12345", r.stored().c_str());
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  r.wifi.finishSetup(r.now);
+  r.run(Wifi::FINISH_DELAY_MS - 1000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  r.run(1500);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+  TEST_ASSERT_FALSE(r.radio.apOpen);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+}
+
+void test_finish_without_network_changes_nothing() {
+  Rig r;
+  noNetwork(r);
+  r.radio.apClients = 1;
+  r.wifi.finishSetup(r.now);
+  r.run(5000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  r.wifi.change("Cafe", "kawa12345", r.now);  // a finish sent too early is not kept for later
+  r.settle();
+  r.run(5000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+}
+
+void test_failed_change_in_setup_stays_in_setup() {
+  Rig r;
+  lostItsNetwork(r);
+  r.radio.apClients = 1;
+  int stops = r.radio.stopJoins;
+  r.wifi.change("Cafe", "wrong-password", r.now);
+  r.settle();
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  TEST_ASSERT_EQUAL_STRING("Cafe", r.radio.joins.back().c_str());  // no way back to "Home"
+  TEST_ASSERT_TRUE(r.radio.stopJoins > stops);
+}
+
+void test_phone_connected_keeps_setup_open() {
+  Rig r;
+  noNetwork(r);
+  r.radio.apClients = 1;
+  r.wifi.change("Cafe", "kawa12345", r.now);
+  r.settle();
+  r.run(120000, 1000);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  r.radio.apClients = 0;  // the phone went home without finishing
+  r.run(Wifi::SETUP_IDLE_MS + 1000, 1000);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+}
+
+void test_forget_drops_saved_network_and_opens_setup() {
+  Rig r;
+  r.wifi.accessPoint("WordClock-TEST");
+  r.online();
+  r.wifi.forget(r.now);
+  r.run(200);
+  TEST_ASSERT_TRUE(r.wifi.setupMode());
+  TEST_ASSERT_EQUAL_STRING("\n", r.stored().c_str());
+  TEST_ASSERT_FALSE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("", r.settings.ssid.c_str());
+  size_t joins = r.radio.joins.size();
+  r.run(Wifi::SETUP_RETRY_MS * 2, 1000);  // nothing left to try
+  TEST_ASSERT_EQUAL(joins, r.radio.joins.size());
+}
+
+void test_forget_keeps_config_network_for_retries() {
+  Rig r;
+  r.wifi.accessPoint("WordClock-TEST");
+  r.wifi.fallback("Cafe", "kawa12345");
+  r.online();
+  r.wifi.forget(r.now);
+  r.run(200);
+  r.run(Wifi::SETUP_RETRY_MS + 500);
+  TEST_ASSERT_EQUAL_STRING("Cafe", r.radio.joins.back().c_str());
+  r.run(Wifi::SETUP_IDLE_MS + 3000);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_FALSE(r.wifi.setupMode());
+  r.radio.drop();  // with no saved network, the rejoins still go to the one from config.h
+  r.run(Wifi::REJOIN_MS + 3000);
+  TEST_ASSERT_EQUAL_STRING("Cafe", r.radio.joins.back().c_str());
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_begin_joins_the_saved_network);
@@ -566,5 +775,19 @@ int main() {
   RUN_TEST(test_wrong_password_for_the_config_network_it_is_on);
   RUN_TEST(test_way_back_is_the_saved_network_when_none_has_worked_yet);
   RUN_TEST(test_works_across_millis_wrap);
+  RUN_TEST(test_no_network_opens_setup_at_start);
+  RUN_TEST(test_without_a_name_setup_never_opens);
+  RUN_TEST(test_lost_network_opens_setup_after_three_minutes);
+  RUN_TEST(test_failed_change_in_normal_mode_does_not_open_setup_early);
+  RUN_TEST(test_setup_retries_every_five_minutes_only_without_clients);
+  RUN_TEST(test_retry_that_fails_stops_joining);
+  RUN_TEST(test_client_arriving_mid_retry_stops_it);
+  RUN_TEST(test_router_back_closes_setup);
+  RUN_TEST(test_change_in_setup_saves_and_finish_closes_after_three_seconds);
+  RUN_TEST(test_finish_without_network_changes_nothing);
+  RUN_TEST(test_failed_change_in_setup_stays_in_setup);
+  RUN_TEST(test_phone_connected_keeps_setup_open);
+  RUN_TEST(test_forget_drops_saved_network_and_opens_setup);
+  RUN_TEST(test_forget_keeps_config_network_for_retries);
   return UNITY_END();
 }

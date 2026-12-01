@@ -116,6 +116,22 @@ struct FakeRadio : wc::Radio {
     settle();
     linked_ = lingering_ = pending_ = false;
   }
+  // The setup network
+  bool apOpen = false;
+  std::string apSsid;
+  int apClients = 0;  // devices on it, while it is open
+  int stopJoins = 0;
+  void openAccessPoint(const std::string &name) override {
+    apOpen = true;
+    apSsid = name;
+  }
+  void closeAccessPoint() override { apOpen = false; }
+  int accessPointClients() override { return apOpen ? apClients : 0; }
+  void stopJoining() override {
+    settle();
+    stopJoins++;
+    linked_ = lingering_ = pending_ = false;
+  }
   void startScan() override {
     scans++;
     scanning_ = true;
