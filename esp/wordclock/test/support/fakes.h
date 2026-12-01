@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app.h"
 #include "display.h"
 #include "settings.h"
 #include "tests.h"
@@ -134,4 +135,47 @@ struct FakeRadio : wc::Radio {
   bool linked_ = false, lingering_ = false, pending_ = false, pendingOk_ = false, scanning_ = false;
   std::string ssid_, pendingSsid_;
   uint32_t lingerUntil_ = 0, readyAt_ = 0, scanStarted_ = 0, addresses_ = 0;
+};
+
+struct FakePlatform : wc::Platform {
+  bool known = true;  // false: the clock has not synced its time yet
+  int hour = 13, minute = 5;
+  std::vector<std::string> applied;  // every zone applied, in order
+
+  bool localTime(int &hour24, int &min) override {
+    hour24 = hour;
+    min = minute;
+    return known;
+  }
+  void applyTimezone(const std::string &posix) override { applied.push_back(posix); }
+};
+
+// A whole clock on fakes: on "Home", 13:05, GIF loaded.
+struct ClockRig {
+  FakeDisplay display;
+  FakeRadio radio;
+  MemoryStore store;
+  FakePlatform platform;
+  FakeGif gif;
+  wc::Settings defaults{"Home", "homepass1", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100};
+  int picks = 0;
+  wc::App app{display, radio, store, platform, &gif, defaults, [this] { return wc::COLORS[picks++ % wc::COLOR_COUNT]; }};
+  uint32_t now = 0;
+
+  explicit ClockRig(uint32_t start = 0) : now(start) {
+    radio.networks = {{"Home", "homepass1", -50, true}, {"Cafe", "kawa12345", -60, true}, {"Free", "", -70, false}};
+    radio.scanResults = {{"Home", -50, true}, {"Cafe", -60, true}, {"Free", -70, false}};
+    radio.now = now;
+  }
+  void run(uint32_t ms, uint32_t stepMs = 10) {
+    for (uint32_t end = now + ms; int32_t(end - now) > 0;) {
+      now += stepMs;
+      radio.now = now;
+      app.loopStep(now);
+    }
+  }
+  void start() {  // boot and get online
+    app.begin(now);
+    run(3000, 100);
+  }
 };
