@@ -370,5 +370,8 @@ The host tests cover the logic. They do not cover the web server library, real W
 4. A Wi‑Fi change with a wrong password ends with the error on the page and the clock back on the old network within 75 s, both for another network and for the network the clock is already on (after a power cycle it still joins); with the right password the clock moves and keeps the new network after a power cycle.
 5. Each test (LEDs, words, animation) runs and the time comes back; the page stays responsive during the hourly animation.
 6. Two hours of uptime with the page open: `uptime` keeps counting, no restart in the serial log.
+7. Added after the final review: entering the network the clock is already on, with the right password, ends with `connected` (not an error).
+8. Added after the final review: with the router switched off for two minutes and on again, the clock is back on the page within a minute of the router being ready, without a power cycle.
+9. Added after the final review: a clock whose saved network no longer exists joins the network from `config.h` within about 40 s of starting.
 
 ESP32‑S3 and ESP32‑C3 stay "compiles, not tested on a clock" until the same list passes on one.

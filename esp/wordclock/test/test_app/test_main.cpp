@@ -286,8 +286,18 @@ void test_uptime_keeps_counting_past_49_days() {
   TEST_ASSERT_EQUAL(int(Test::None), int(r.app.status(r.now).test));
 }
 
+void test_the_network_from_config_is_tried_when_the_stored_one_is_gone() {
+  ClockRig r;
+  r.store.values["wifi"] = "Old\noldpass12";  // set on the page once; that router no longer exists
+  r.app.begin(r.now);
+  r.run(35000, 100);
+  TEST_ASSERT_EQUAL_STRING("Home", r.app.status(r.now).wifi.ssid.c_str());  // "Home" is what config.h holds
+  TEST_ASSERT_EQUAL_STRING("Old\noldpass12", r.store.values["wifi"].c_str());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_the_network_from_config_is_tried_when_the_stored_one_is_gone);
   RUN_TEST(test_status_shape_and_defaults);
   RUN_TEST(test_time_is_zero_padded_and_follows_the_clock);
   RUN_TEST(test_face_is_blank_until_time_is_known);

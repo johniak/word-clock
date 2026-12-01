@@ -24,6 +24,7 @@ void App::begin(uint32_t nowMs) {
   platform_.applyTimezone(settings_.tzPosix);
   display_.setBrightness(settings_.brightness);
   lastStepMs_ = nowMs;
+  wifi_.fallback(defaults_.ssid, defaults_.password);
   wifi_.begin(nowMs);
 }
 

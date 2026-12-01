@@ -16,7 +16,9 @@ struct Network {
 };
 
 struct Radio {  // only ever called from the loop task
-  virtual void join(const std::string &ssid, const std::string &password) = 0;  // returns at once
+  // Drops the link it has and starts joining, also when asked for the network it is already on.
+  // Returns at once.
+  virtual void join(const std::string &ssid, const std::string &password) = 0;
   virtual bool connected() = 0;         // the link is up and has an address
   virtual uint32_t addressCount() = 0;  // how many times the radio has been given an address so far
   virtual std::string ssid() = 0;       // "" when not connected
@@ -45,11 +47,16 @@ class Wifi {  // not thread-safe: App locks around it
   static constexpr uint32_t CHANGE_START_MS = 1000;    // lets the answer to the request get out first
   static constexpr uint32_t CONNECT_WAIT_MS = 30000;   // how long the new network is tried
   static constexpr uint32_t FALLBACK_WAIT_MS = 20000;  // how long the way back may take
+  static constexpr uint32_t REJOIN_MS = 30000;         // off the network this long: join again
   static constexpr uint32_t SCAN_FRESH_MS = 15000;
   static constexpr uint32_t SCAN_TIMEOUT_MS = 20000;
 
   Wifi(Radio &radio, Store &store, Settings &settings);
 
+  // A second network to try when the saved one cannot be joined: the one built into the firmware
+  // (config.h). Without it, a clock whose network was once set on the page could never be moved to a new
+  // router. It is used, not saved: the saved network stays the first choice. Call before begin().
+  void fallback(const std::string &ssid, const std::string &password);
   void begin(uint32_t nowMs);  // joins the saved network, if there is one
   void step(uint32_t nowMs);   // loop task
 
@@ -68,6 +75,8 @@ class Wifi {  // not thread-safe: App locks around it
 
   void join(const std::string &ssid, const std::string &password);
   bool joined();  // the radio got an address after the last join()
+  bool hasFallback() const;
+  void stayOnline(uint32_t nowMs);
   void finishScan(std::vector<Network> found, uint32_t nowMs);
 
   Radio &radio_;
@@ -80,6 +89,10 @@ class Wifi {  // not thread-safe: App locks around it
   uint32_t stageStartMs_ = 0;
   std::string newSsid_, newPassword_;
   uint32_t addressesAtJoin_ = 0;
+
+  std::string fallbackSsid_, fallbackPassword_;
+  uint32_t lastOnlineOrTryMs_ = 0;  // when the clock was last on a network, or last tried to get on one
+  bool fallbackNext_ = false;
 
   bool scanWanted_ = false, scanRunning_ = false, scannedOnce_ = false;
   uint32_t scanStartMs_ = 0, scanDoneMs_ = 0;

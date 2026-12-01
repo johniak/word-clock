@@ -112,6 +112,10 @@ struct FakeRadio : wc::Radio {
       if (n.ssid == ssid_) return n.rssi;
     return 0;
   }
+  void drop() {  // the link is lost, as when the router restarts; nothing brings it back but a join
+    settle();
+    linked_ = lingering_ = pending_ = false;
+  }
   void startScan() override {
     scans++;
     scanning_ = true;

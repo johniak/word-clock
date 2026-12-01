@@ -6,8 +6,40 @@ namespace wc {
 
 Wifi::Wifi(Radio &radio, Store &store, Settings &settings) : radio_(radio), store_(store), settings_(settings) {}
 
-void Wifi::begin(uint32_t) {
-  if (!settings_.ssid.empty()) join(settings_.ssid, settings_.password);
+void Wifi::fallback(const std::string &ssid, const std::string &password) {
+  fallbackSsid_ = ssid;
+  fallbackPassword_ = password;
+}
+
+bool Wifi::hasFallback() const {
+  return !fallbackSsid_.empty() && (fallbackSsid_ != settings_.ssid || fallbackPassword_ != settings_.password);
+}
+
+void Wifi::begin(uint32_t nowMs) {
+  lastOnlineOrTryMs_ = nowMs;
+  if (settings_.ssid.empty()) return;
+  join(settings_.ssid, settings_.password);
+  fallbackNext_ = hasFallback();
+}
+
+// Nobody is changing the network: if the clock is off it, join again every REJOIN_MS, the saved network
+// and the one from config.h in turns. The radio's own reconnect gives up in some cases (a router that
+// says goodbye before it restarts, for one), and the page is the only way to reach the clock.
+void Wifi::stayOnline(uint32_t nowMs) {
+  if (radio_.connected()) {
+    lastOnlineOrTryMs_ = nowMs;
+    fallbackNext_ = false;  // after a lost link the saved network comes first
+    return;
+  }
+  if (settings_.ssid.empty() || scanRunning_ || uint32_t(nowMs - lastOnlineOrTryMs_) < REJOIN_MS) return;
+  lastOnlineOrTryMs_ = nowMs;
+  if (fallbackNext_ && hasFallback()) {
+    join(fallbackSsid_, fallbackPassword_);
+    fallbackNext_ = false;
+  } else {
+    join(settings_.ssid, settings_.password);
+    fallbackNext_ = hasFallback();
+  }
 }
 
 void Wifi::join(const std::string &ssid, const std::string &password) {
@@ -46,6 +78,7 @@ void Wifi::step(uint32_t nowMs) {
   uint32_t elapsed = nowMs - stageStartMs_;
   switch (stage_) {
     case Stage::None:
+      stayOnline(nowMs);
       break;
     case Stage::Waiting:
       // The radio cannot join while it scans; a scan ends within SCAN_TIMEOUT_MS
@@ -80,6 +113,8 @@ void Wifi::step(uint32_t nowMs) {
       }
       break;
   }
+
+  if (stage_ != Stage::None) lastOnlineOrTryMs_ = nowMs;  // a change does its own joins; rejoins wait their turn after it
 
   status_.connected = radio_.connected();
   status_.ssid = status_.connected ? radio_.ssid() : "";

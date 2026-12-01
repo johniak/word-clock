@@ -78,10 +78,11 @@ class ClockSocketTest(unittest.TestCase):
         before = self.get("/api/status")["brightness"]
         target = 41 if before != 41 else 42
         polls = []
+        count = 6 if CLOCK_URL else 20  # the chip takes a handful of connections at once, not twenty
 
         def poll_meanwhile():
             threads = [threading.Thread(target=lambda: polls.append(self.get("/api/status")["brightness"]))
-                       for _ in range(20)]
+                       for _ in range(count)]
             for t in threads:
                 t.start()
             for t in threads:
@@ -92,7 +93,7 @@ class ClockSocketTest(unittest.TestCase):
             status, answer = self.post_in_two_halves("/api/brightness", json.dumps({"value": target}).encode(),
                                                      poll_meanwhile)
             self.assertEqual((status, answer), (200, {"ok": True}))
-            self.assertEqual(polls, [before] * 20)  # every poll was answered, with the old value
+            self.assertEqual(polls, [before] * count)  # every poll was answered, with the old value
             self.assertEqual(self.get("/api/status")["brightness"], target)
         finally:
             req = urllib.request.Request(f"http://{self.host}:{self.port}/api/brightness",

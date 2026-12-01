@@ -9,14 +9,13 @@ jobs:
   pi:
     name: Raspberry Pi tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    # In a container, because the runner no longer offers Python 3.9, the oldest one the clock supports
+    container: python:${{ matrix.python }}
     strategy:
       matrix:
         python: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s raspberry-pi/tests
 
   esp32:

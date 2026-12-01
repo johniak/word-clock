@@ -360,6 +360,113 @@ void test_change_waits_for_a_running_scan() {
   TEST_ASSERT_EQUAL_STRING("connected", phase(r.wifi));
 }
 
+// ----- staying on the network without anyone asking -----
+
+void test_rejoins_its_network_after_the_link_drops() {
+  Rig r;
+  r.online();
+  r.radio.drop();
+  r.run(29000);
+  EXPECT_WORDS("Home", r.radio.joins);  // gives the radio's own reconnect half a minute first
+  TEST_ASSERT_FALSE(r.wifi.status().connected);
+  r.run(4000);
+  EXPECT_WORDS("Home Home", r.radio.joins);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("idle", phase(r.wifi));  // nobody asked for a change, so none is reported
+  r.run(120000);
+  EXPECT_WORDS("Home Home", r.radio.joins);  // and it leaves a working link alone
+}
+
+void test_keeps_trying_while_its_network_is_away() {
+  Rig r;
+  r.radio.networks.erase(r.radio.networks.begin());  // "Home" is off
+  r.wifi.begin(r.now);
+  r.run(300000, 500);
+  TEST_ASSERT_INT_WITHIN(1, 11, r.radio.joins.size());  // at the start, then every 30 s
+  for (const auto &ssid : r.radio.joins) TEST_ASSERT_EQUAL_STRING("Home", ssid.c_str());
+  TEST_ASSERT_FALSE(r.wifi.status().connected);
+  r.radio.networks.push_back({"Home", "homepass1", -50, true});  // and comes back
+  r.run(33000);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("idle", phase(r.wifi));
+}
+
+void test_the_rejoin_waits_for_a_running_scan() {
+  Rig r;
+  r.online();
+  r.radio.drop();
+  r.run(29500);
+  std::vector<Network> nets;
+  scan(r, nets);  // runs for 2 s
+  r.run(1500);
+  EXPECT_WORDS("Home", r.radio.joins);
+  r.run(2500);
+  EXPECT_WORDS("Home Home", r.radio.joins);
+}
+
+void test_tries_the_network_from_config_when_the_saved_one_is_gone() {
+  Rig r;
+  r.settings.ssid = "Old";  // saved from the page long ago; that router is gone
+  r.settings.password = "oldpass12";
+  r.wifi.fallback("Home", "homepass1");  // what config.h says now
+  r.wifi.begin(r.now);
+  r.run(35000);
+  EXPECT_WORDS("Old Home", r.radio.joins);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+  TEST_ASSERT_EQUAL(0, r.store.writes);  // the saved network stays the one the clock prefers
+  TEST_ASSERT_EQUAL_STRING("Old", r.settings.ssid.c_str());
+  r.run(120000);
+  EXPECT_WORDS("Old Home", r.radio.joins);
+}
+
+void test_takes_turns_between_the_saved_network_and_the_one_from_config() {
+  Rig r;
+  r.settings.ssid = "Old";
+  r.settings.password = "oldpass12";
+  r.wifi.fallback("New", "newpass12");
+  r.wifi.begin(r.now);
+  r.run(125000);  // neither is in range
+  EXPECT_WORDS("Old New Old New Old", r.radio.joins);
+  r.radio.networks.push_back({"Old", "oldpass12", -55, true});
+  r.run(65000);
+  TEST_ASSERT_EQUAL_STRING("Old", r.wifi.status().ssid.c_str());
+}
+
+void test_a_dropped_link_tries_the_saved_network_before_the_one_from_config() {
+  Rig r;
+  r.wifi.fallback("Cafe", "kawa12345");
+  r.online();
+  r.radio.drop();
+  r.run(33000);
+  EXPECT_WORDS("Home Home", r.radio.joins);
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+}
+
+void test_config_holding_the_saved_network_is_not_a_second_network() {
+  Rig r;
+  r.wifi.fallback("Home", "homepass1");
+  r.radio.networks.erase(r.radio.networks.begin());
+  r.wifi.begin(r.now);
+  r.run(65000);
+  EXPECT_WORDS("Home Home Home", r.radio.joins);
+}
+
+void test_a_failed_change_is_followed_by_rejoins_of_the_old_network() {
+  Rig r;
+  r.online();
+  r.radio.networks.erase(r.radio.networks.begin());  // "Home" goes away during the change
+  r.wifi.change("Cafe", "wrong-password", r.now);
+  uint32_t took = r.settle();
+  TEST_ASSERT_UINT32_WITHIN(1500, 51000, took);  // the change itself is not cut short or stretched
+  size_t joinsAfterChange = r.radio.joins.size();
+  r.radio.networks.push_back({"Home", "homepass1", -50, true});
+  r.run(35000);
+  TEST_ASSERT_EQUAL(joinsAfterChange + 1, r.radio.joins.size());
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));  // the page still learns what happened to its change
+}
+
 void test_works_across_millis_wrap() {
   Rig r(0xFFFFF000u);
   r.online();
@@ -400,6 +507,14 @@ int main() {
   RUN_TEST(test_scan_over_20_s_gives_empty_list);
   RUN_TEST(test_no_scan_starts_during_a_change);
   RUN_TEST(test_change_waits_for_a_running_scan);
+  RUN_TEST(test_rejoins_its_network_after_the_link_drops);
+  RUN_TEST(test_keeps_trying_while_its_network_is_away);
+  RUN_TEST(test_the_rejoin_waits_for_a_running_scan);
+  RUN_TEST(test_tries_the_network_from_config_when_the_saved_one_is_gone);
+  RUN_TEST(test_takes_turns_between_the_saved_network_and_the_one_from_config);
+  RUN_TEST(test_a_dropped_link_tries_the_saved_network_before_the_one_from_config);
+  RUN_TEST(test_config_holding_the_saved_network_is_not_a_second_network);
+  RUN_TEST(test_a_failed_change_is_followed_by_rejoins_of_the_old_network);
   RUN_TEST(test_works_across_millis_wrap);
   return UNITY_END();
 }

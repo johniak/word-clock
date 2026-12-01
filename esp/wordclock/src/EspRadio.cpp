@@ -6,14 +6,16 @@ void EspRadio::begin(const char *hostname) {
   WiFi.persistent(false);  // the clock keeps the network in its own settings, and only once it has joined it
   WiFi.setHostname(hostname);
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(true);  // quick, but it gives up in some cases; Wifi::stayOnline covers those
   // WiFi.status() goes on reading "connected" for a moment after a new join; a new address is the proof
   // that the join worked (see Wifi::joined).
   WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t) { addresses_++; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
 }
 
 void EspRadio::join(const std::string &ssid, const std::string &password) {
-  WiFi.disconnect();
+  // Forgetting the current network first makes begin() connect every time. Asked for the network it
+  // is already on, it would otherwise do nothing, and the link would be left dropped.
+  WiFi.disconnect(false, true);
   WiFi.begin(ssid.c_str(), password.empty() ? nullptr : password.c_str());
 }
 

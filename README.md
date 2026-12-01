@@ -54,7 +54,7 @@ The clock has its own web page. Open it from any phone or computer on the same n
 - set the brightness,
 - test every LED, every word and the hourly animation.
 
-The page is the same on the Raspberry Pi and the ESP32: one set of files in [`web/`](web/) and one JSON API that both clocks answer. It works on both. The first setup through the clock's own Wi‑Fi network is coming next; until then the ESP32 gets its first Wi‑Fi network from `config.h`, and the Raspberry Pi from Raspberry Pi OS.
+The page is the same on the Raspberry Pi and the ESP32: one set of files in [`web/`](web/) and one JSON API that both clocks answer. The Raspberry Pi version is available now. The ESP32 version is written and passes the same API tests on a simulator, but has not been confirmed on a real clock yet. The first setup through the clock's own Wi‑Fi network is coming next; until then the ESP32 gets its first Wi‑Fi network from `config.h`, and the Raspberry Pi from Raspberry Pi OS.
 
 To try the page without a clock, open `web/index.html` in a browser, run the Raspberry Pi code on your computer with `--dev` (see [Raspberry Pi installation](docs/installation_raspberry.md#development-without-a-raspberry-pi)), or run the ESP32 simulator (see [ESP32 installation](docs/installation_esp32.md#development-without-an-esp32)). `tools/api_contract_test.py` checks that a clock answers the API the way the page expects.
 

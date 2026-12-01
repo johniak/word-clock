@@ -2,6 +2,8 @@
 
 You need Visual Studio Code with [PlatformIO](https://platformio.org/) installed (or the `pio` command line tool) to build the code and upload it to the ESP32.
 
+> This version of the firmware, the first with the web page, passes its tests on a computer but has not been confirmed on a real clock yet.
+
 1. **Open the project**
 
    Open the `esp/wordclock/` directory in PlatformIO.
@@ -13,6 +15,8 @@ You need Visual Studio Code with [PlatformIO](https://platformio.org/) installed
    `config.h` only gives the clock the values it starts with. Everything else (time zone, brightness, later also another Wi‑Fi network) you can change on the clock's web page, and the clock keeps what you set there, also after a firmware update.
 
    The firmware builds without `config.h` too, but a clock with no Wi‑Fi network cannot be reached yet: setting it up through the clock's own Wi‑Fi network is the next step of the project.
+
+   A network you set on the page later is kept on the clock and tried first. If the clock cannot join it, it tries the one from `config.h` half a minute later. So to move a clock to a new router, put the new network in `config.h` and upload again. To wipe everything the clock has stored, run `pio run -e esp32 -t erase` and upload again.
 
    Coming from an older version? `GMT_OFFSET_SEC` and `DAYLIGHT_OFFSET_SEC` are gone. The build stops with a message until you replace them with `TIMEZONE` and `TIMEZONE_NAME` as in `config.h.example`.
 
