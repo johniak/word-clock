@@ -174,19 +174,21 @@ struct FakePlatform : wc::Platform {
   void applyTimezone(const std::string &posix) override { applied.push_back(posix); }
 };
 
-// A whole clock on fakes: on "Home", 13:05, GIF loaded.
+// A whole clock on fakes: on "Home" (unless given other defaults), 13:05, GIF loaded.
 struct ClockRig {
   FakeDisplay display;
   FakeRadio radio;
   MemoryStore store;
   FakePlatform platform;
   FakeGif gif;
-  wc::Settings defaults{"Home", "homepass1", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100};
+  static wc::Settings home() { return {"Home", "homepass1", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100}; }
+  static wc::Settings noNetwork() { return {"", "", "Europe/Warsaw", "CET-1CEST,M3.5.0,M10.5.0/3", 100}; }
+  wc::Settings defaults;
   int picks = 0;
   wc::App app{display, radio, store, platform, &gif, defaults, [this] { return wc::COLORS[picks++ % wc::COLOR_COUNT]; }};
   uint32_t now = 0;
 
-  explicit ClockRig(uint32_t start = 0) : now(start) {
+  explicit ClockRig(uint32_t start = 0, const wc::Settings &d = home()) : defaults(d), now(start) {
     radio.networks = {{"Home", "homepass1", -50, true}, {"Cafe", "kawa12345", -60, true}, {"Free", "", -70, false}};
     radio.scanResults = {{"Home", -50, true}, {"Cafe", -60, true}, {"Free", -70, false}};
     radio.now = now;

@@ -143,4 +143,24 @@ bool App::scan(bool refresh, uint32_t nowMs, std::vector<Network> &out) {
   return wifi_.scan(refresh, nowMs, out);
 }
 
+void App::setupNetworkName(const std::string &ssid) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  wifi_.accessPoint(ssid);
+}
+
+bool App::setupMode() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return wifi_.setupMode();
+}
+
+void App::finishSetup(uint32_t nowMs) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  wifi_.finishSetup(nowMs);
+}
+
+void App::forgetWifi(uint32_t nowMs) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  wifi_.forget(nowMs);
+}
+
 }  // namespace wc

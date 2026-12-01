@@ -179,8 +179,8 @@ Response Api::api(const std::string &method, const Request &request, uint32_t no
     doc["ap_ssid"] = info_.apSsid;
     doc["version"] = info_.version;
     JsonArray caps = doc["capabilities"].to<JsonArray>();
-    for (const char *cap : {"wifi", "timezone", "brightness", "tests"}) caps.add(cap);
-    doc["mode"] = "normal";
+    for (const char *cap : {"wifi", "captive_portal", "timezone", "brightness", "tests", "reset_button"}) caps.add(cap);
+    doc["mode"] = app_.setupMode() ? "setup" : "normal";
     return json(200, doc);
   }
 
@@ -267,7 +267,8 @@ Response Api::api(const std::string &method, const Request &request, uint32_t no
     return ok();
   }
 
-  return ok();  // /api/setup/finish: nothing to close until the clock has its own access point
+  app_.finishSetup(nowMs);  // /api/setup/finish
+  return ok();
 }
 
 }  // namespace wc

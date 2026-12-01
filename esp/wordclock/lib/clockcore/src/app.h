@@ -36,6 +36,7 @@ class App {
   App(Display &display, Radio &radio, Store &store, Platform &platform, GifSource *gif, const Settings &defaults,
       ColorPicker pick);
 
+  void setupNetworkName(const std::string &ssid);  // the clock's own setup network; before begin()
   void begin(uint32_t nowMs);     // loop task, once: loads the settings and starts Wi-Fi
   void loopStep(uint32_t nowMs);  // loop task, every few milliseconds
 
@@ -46,6 +47,9 @@ class App {
   bool runTest(const std::string &name);                                  // leds, words, gif or resume
   bool changeWifi(const std::string &ssid, const std::string &password, uint32_t nowMs);  // false: busy
   WifiState wifiState();
+  bool setupMode();                     // the clock's own setup network is open
+  void finishSetup(uint32_t nowMs);     // closes it shortly, if the clock is on a network by then
+  void forgetWifi(uint32_t nowMs);      // BOOT held: forget the saved network and open the setup network
   bool scan(bool refresh, uint32_t nowMs, std::vector<Network> &out);     // false: still scanning
 
  private:

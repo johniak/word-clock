@@ -295,6 +295,26 @@ void test_the_network_from_config_is_tried_when_the_stored_one_is_gone() {
   TEST_ASSERT_EQUAL_STRING("Old\noldpass12", r.store.values["wifi"].c_str());
 }
 
+void test_clock_without_network_starts_in_setup_mode() {
+  ClockRig r(0, ClockRig::noNetwork());
+  r.app.setupNetworkName("WordClock-TEST");
+  r.start();
+  TEST_ASSERT_TRUE(r.app.setupMode());
+  TEST_ASSERT_TRUE(r.radio.apOpen);
+  TEST_ASSERT_EQUAL_STRING("WordClock-TEST", r.radio.apSsid.c_str());
+}
+
+void test_forget_wifi_opens_setup_mode() {
+  ClockRig r;
+  r.app.setupNetworkName("WordClock-TEST");
+  r.start();
+  TEST_ASSERT_FALSE(r.app.setupMode());
+  r.app.forgetWifi(r.now);
+  r.run(100);
+  TEST_ASSERT_TRUE(r.app.setupMode());
+  TEST_ASSERT_FALSE(r.radio.connected());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_network_from_config_is_tried_when_the_stored_one_is_gone);
@@ -317,5 +337,7 @@ int main() {
   RUN_TEST(test_stored_settings_are_used_at_begin);
   RUN_TEST(test_wifi_and_scan_go_through);
   RUN_TEST(test_uptime_keeps_counting_past_49_days);
+  RUN_TEST(test_clock_without_network_starts_in_setup_mode);
+  RUN_TEST(test_forget_wifi_opens_setup_mode);
   return UNITY_END();
 }
