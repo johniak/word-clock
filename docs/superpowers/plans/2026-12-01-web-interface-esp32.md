@@ -27,9 +27,9 @@
 ## Review Focus
 
 - Every `posix` string in `web/timezones.js` (29 distinct, including `<+03>-3`, `IST-5:30`, `EET-2EEST,M4.5.5/0,M10.5.4/24`) is accepted; `not a zone`, an empty string and a 65-character string are refused. Test in Task 3.
-- A wrong Wi‑Fi password: back on the previous network, `failed` reported within 75 s, saved credentials untouched. Test in Task 5.
+- A wrong Wi‑Fi password: back on the previous network, `failed` reported within 75 s, saved credentials untouched. Also when the network is the one the clock is already on: step 3 has no access point, so a wrong password saved there would need a cable. Tests in Task 5.
 - No credentials anywhere: `begin()` and `step()` never join, never block, state stays `idle`. Test in Task 5.
-- A `/api/status` poll arriving while a POST body is still being received must not corrupt that body. Each request owns its body (Task 9); on the host, Task 7's simulator test sends both at once.
+- A `/api/status` poll arriving while a POST body is still being received must not corrupt that body. Each request owns its body (Task 8's `HttpServer`); Task 7's `test_sim.py` sends both at once, against the simulator and, with a URL, against a real clock.
 - Stored settings that fail validation (brightness 0, a 70-character zone, a 40-byte SSID) fall back to the default for that key only. Test in Task 4.
 
 ---
@@ -212,7 +212,8 @@
   struct Network { std::string ssid; int rssi; bool secure; };
   struct Radio {                                       // loop task only
     virtual void join(const std::string &ssid, const std::string &password) = 0;   // returns at once
-    virtual bool connected() = 0;
+    virtual bool connected() = 0;                      // has an address obtained after the last join();
+                                                       // false from join() until then, even if the old link lingers
     virtual std::string ssid() = 0;                    // "" when not connected
     virtual std::string ip() = 0;                      // "" when not connected
     virtual int rssi() = 0;
@@ -234,12 +235,13 @@
     bool scan(bool refresh, uint32_t nowMs, std::vector<Network> &out);   // false = scanning
   };
   ```
-  Rules: `change` sets `Connecting`; after 1 s `step` calls `radio.join(new)`; connected with the new SSID within 30 s → `saveWifi`, update `settings`, `Connected` with the IP; otherwise `radio.join(previous)` if there was one, wait until connected or 20 s, then `Failed`. `scan`: as Pi `api_scan` + `System.start_scan` (first call starts a scan; a result is fresh for 15 s after it finished; `refresh` restarts a finished one); results strongest first, one entry per SSID (strongest), hidden (empty SSID) dropped; a scan that fails or runs over 20 s ends as an empty list; no scan is started while a change is `Connecting`. `FakeRadio`: scripted networks with passwords, `joinDelayMs`, `scanDelayMs`, `joins` log.
+  Rules: `change` sets `Connecting`; after 1 s `step` calls `radio.join(new)`; connected with the new SSID within 30 s → `saveWifi`, update `settings`, `Connected` with the IP; otherwise `radio.join(previous)` if there was one, wait until connected or 20 s, then `Failed`. `scan`: as Pi `api_scan` + `System.start_scan` (first call starts a scan; a result is fresh for 15 s after it finished; `refresh` restarts a finished one); results strongest first, one entry per SSID (strongest), hidden (empty SSID) dropped; a scan that fails or runs over 20 s ends as an empty list; no scan is started while a change is `Connecting`. `FakeRadio`: scripted networks with passwords, `joinDelayMs`, `scanDelayMs`, `joins` log, and `lingerMs`: for that long after `join()` the raw link still looks up (as the chip's does), which `connected()` must hide.
 
 - [ ] **Step 1: Write the failing tests.**
   - `begin_joins_the_saved_network`; `no_credentials_never_joins` (1000 steps over 10 minutes: `joins.empty()`, phase `Idle`, `status().connected == false`).
   - `good_password_connects_and_saves`: phase `Connecting` right after `change`; no `join` before 1000 ms; `Connected` with ssid and ip; `store` has the new `ssid`/`pass`.
   - `wrong_password_goes_back`: `Failed` at or before 51 000 ms and not before the previous network is back; `joins` is `[old, new, old]`; `store` and `settings` still hold the old network.
+  - `wrong_password_for_the_network_it_is_already_on`: `FakeRadio.lingerMs = 500`; change to the current SSID with a wrong password → never `Connected`, `Failed` within 51 000 ms, the stored password is still the old one, and the clock is back on the network with it.
   - `wrong_password_with_no_previous_network`: `Failed` at 31 000 ms, `joins` is `[new]`.
   - `second_change_while_connecting_is_refused`: returns false; first change unaffected.
   - `change_allowed_again_after_failed_or_connected`.
@@ -319,7 +321,7 @@
 - [ ] **Step 2: Run** → Expected: FAIL (module missing). **Implement `embed_web.py`. Run** → Expected: OK.
 - [ ] **Step 3: Write `sim/main.cpp`.** POSIX sockets, one `std::thread` per connection, `Connection: close`; reads the request line, headers and a `Content-Length` body with a 5 s receive timeout (`bodyComplete = false` if it comes short); builds `wc::Request`; writes `wc::Response` (assets with `Content-Encoding: gzip`; every answer with `Cache-Control: no-cache`, redirects `no-store`). A loop thread calls `app.loopStep` every 10 ms. Uses `FakeDisplay`, `MemoryStore`, a `FakeRadio` set up like the Pi's `FakeSystem` (same five networks, already on `Kowalscy-5G` at `192.168.1.42`, join takes 1.5 s, a password containing `wrong` fails), and a `HostPlatform` (`localtime_r`, `setenv("TZ")` + `tzset`). Hostname `wordclock-sim`.
 - [ ] **Step 4: Run the contract test against it.** `pio run -e sim && (.pio/build/sim/program 8081 & echo $! > /tmp/sim.pid; sleep 1; python3 ../../tools/api_contract_test.py http://localhost:8081 --write; kill $(cat /tmp/sim.pid))` → Expected: `All checks passed.`
-- [ ] **Step 5: Two requests at once.** In `scripts/test_sim.py` (unittest, skipped if the binary is missing): start the simulator, open a POST to `/api/brightness` that sends half its body, wait 300 ms while 20 `GET /api/status` calls run, send the rest → `200 {"ok": true}` and the brightness is the value sent. Run → Expected: OK.
+- [ ] **Step 5: Two requests at once.** In `scripts/test_sim.py` (unittest; with `CLOCK_URL` set it tests that clock instead of starting the simulator, otherwise it is skipped if the binary is missing): open a POST to `/api/brightness` that sends half its body, wait 300 ms while 20 `GET /api/status` calls run, send the rest → `200 {"ok": true}` and the brightness is the value sent. Run → Expected: OK.
 - [ ] **Step 6: The page on the simulator.** Open `http://localhost:8081/` in headless Chrome: no console errors, the face shows the time, brightness and time zone save, the words test starts and ends, a Wi‑Fi change with `wrong-password` shows the error and with a good password succeeds.
 - [ ] **Step 7: Commit** `ESP32: embedded page, simulator that passes the contract test`.
 
@@ -334,15 +336,15 @@
 - Consumes: everything above.
 - Produces: the firmware. No later task depends on these names.
 
-- [ ] **Step 1: `defaults.h`.** `#if __has_include("config.h")` include it. Then defaults for anything still undefined: `WIFI_SSID ""`, `WIFI_PASSWORD ""`, `TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"`, `TIMEZONE_NAME` (`"Europe/Warsaw"` when `TIMEZONE` was not defined by `config.h`, else `""`), `USE_SERIAL 1`, `LED_PIN` (4 when `CONFIG_IDF_TARGET_ESP32C3`, else 13), `WC_BOARD` (`"ESP32"`, `"ESP32-S3"`, `"ESP32-C3"` from `CONFIG_IDF_TARGET_*`). `config.h.example` gains `TIMEZONE_NAME` and a line saying the file is optional and only gives the values a clock starts with.
+- [ ] **Step 1: `defaults.h`.** `#if __has_include("config.h")` include it. Two compile errors, each with the fix in its message: `GMT_OFFSET_SEC` defined (an old `config.h`: "replace GMT_OFFSET_SEC/DAYLIGHT_OFFSET_SEC with TIMEZONE and TIMEZONE_NAME, see config.h.example"), and exactly one of `TIMEZONE`/`TIMEZONE_NAME` defined ("define both"). Without the first an existing clock would silently move to Warsaw time; without the second the page shows no city and the contract test cannot restore the zone. Then defaults for anything still undefined: `WIFI_SSID ""`, `WIFI_PASSWORD ""`, `TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"` with `TIMEZONE_NAME "Europe/Warsaw"`, `USE_SERIAL 1`, `LED_PIN` (4 when `CONFIG_IDF_TARGET_ESP32C3`, else 13), `WC_BOARD` (`"ESP32"`, `"ESP32-S3"`, `"ESP32-C3"` from `CONFIG_IDF_TARGET_*`). `config.h.example` gains `TIMEZONE_NAME` and a line saying the file is optional and only gives the values a clock starts with.
 - [ ] **Step 2: Adapters.**
   - `EspDisplay : wc::Display` over `Adafruit_NeoPixel(132, LED_PIN, NEO_GRB + NEO_KHZ800)`; `setBrightness(p)` → `pixels.setBrightness(p * 255 / 100)`.
-  - `EspRadio : wc::Radio`: `WiFi.mode(WIFI_STA)`, `WiFi.setHostname`, `WiFi.setAutoReconnect(true)`; `join` = `WiFi.disconnect()` + `WiFi.begin`; scan with `WiFi.scanNetworks(true)` / `WiFi.scanComplete()` / `WiFi.scanDelete()`; `secure` = `encryptionType != WIFI_AUTH_OPEN`.
+  - `EspRadio : wc::Radio`: `WiFi.mode(WIFI_STA)`, `WiFi.setHostname`, `WiFi.setAutoReconnect(true)`; `join` = `WiFi.disconnect()` + `WiFi.begin` and clears a `gotIp` flag that only the `ARDUINO_EVENT_WIFI_STA_GOT_IP` event sets (`WiFi.status()` keeps reading connected for a moment after `disconnect()`); `connected()` = `gotIp && WiFi.status() == WL_CONNECTED`, and the flag is also cleared on `ARDUINO_EVENT_WIFI_STA_DISCONNECTED`; scan with `WiFi.scanNetworks(true)` / `WiFi.scanComplete()` / `WiFi.scanDelete()`; `secure` = `encryptionType != WIFI_AUTH_OPEN`.
   - `NvsStore : wc::Store` over `Preferences`, namespace `wordclock`.
-  - `EspPlatform : wc::Platform`: `localTime` uses `time()` + `localtime_r` and returns false while `tm_year < 2024 - 1900` (never `getLocalTime`, which waits up to 5 s); `applyTimezone` = `setenv("TZ", posix, 1); tzset();`. `configTzTime(posix, "pool.ntp.org")` once in `setup()`.
+  - `EspPlatform : wc::Platform`: `localTime` uses `time()` + `localtime_r` and returns false while `tm_year < 2024 - 1900` (never `getLocalTime`, which waits up to 5 s); `applyTimezone` = `setenv("TZ", posix, 1); tzset();`. Time sync is started once in `setup()` with `configTzTime("UTC0", "pool.ntp.org")` **before** `app.begin()`: `configTzTime` sets the zone itself, so `app.begin()` must run after it to put the stored zone back.
   - `GifPlayer : wc::GifSource`: `drawFrame` = `gif.playFrame(false, &delayMs)` drawing through `wc::ledIndex`, `restart` = `gif.reset()`; `download()` reads the body with `readBytes` and accepts it only if all `Content-Length` bytes arrived; `main.cpp` calls it when Wi‑Fi is up and no GIF is loaded, at most once a minute.
   - `HttpServer`: one `server.onRequestBody` and one `server.onNotFound` (no other routes). The body handler keeps each request's body in a buffer it `malloc`s into `request->_tempObject` (length prefix + bytes; only when not chunked and `total <= 4096`). `onNotFound` fills `wc::Request` (`method` from `methodToString()`, `host` from `host()`, `localAddress` from `client()->localIP()`, `chunked` from a `Transfer-Encoding` header, `contentLength` from the header text), calls `api.handle(req, millis())` and sends the `wc::Response` (assets with `Content-Encoding: gzip`, `Cache-Control: no-cache`; redirects `Cache-Control: no-store`).
-- [ ] **Step 3: `main.cpp`.** Hostname `wordclock-` + last two MAC bytes in lowercase hex, `ap_ssid` `WordClock-` + the same in uppercase; build `Info`, `Settings` defaults (brightness 100), the adapters, `App`, `Api`; `app.begin`; `MDNS.begin(hostname)` + `MDNS.addService("http", "tcp", 80)`; `server.begin()`. `loop()`: `app.loopStep(millis()); delay(5);`.
+- [ ] **Step 3: `main.cpp`.** Hostname `wordclock-` + last two MAC bytes in lowercase hex, `ap_ssid` `WordClock-` + the same in uppercase; build `Info`, `Settings` defaults (brightness 100), the adapters, `App`, `Api`; `configTzTime` (above), then `app.begin`; `MDNS.begin(hostname)` + `MDNS.addService("http", "tcp", 80)`; `server.begin()`. `loop()`: `app.loopStep(millis()); delay(5);`.
 - [ ] **Step 4: Build all chips.** `pio run -e esp32 -e esp32s3 -e esp32c3` → Expected: three `SUCCESS`, each `Flash:` line under 1,572,864 bytes. Then, with `src/config.h` moved away: same command → Expected: three `SUCCESS`.
 - [ ] **Step 5: Run** `pio test -e native` → Expected: all PASSED (nothing in the core changed).
 - [ ] **Step 6: Commit** `ESP32: web server, flash settings and non-blocking Wi‑Fi on the chip`.
@@ -362,10 +364,10 @@
 
 The host tests cover the logic. They do not cover the web server library, real Wi‑Fi, flash storage or the LEDs. Step 3 is done when, on a real ESP32 DevKit clock:
 
-1. `python3 tools/api_contract_test.py http://<clock ip> --write` prints `All checks passed.`
+1. `python3 tools/api_contract_test.py http://<clock ip> --write` prints `All checks passed.`, and `CLOCK_URL=http://<clock ip> python3 -m unittest esp/wordclock/scripts/test_sim.py` passes (a status poll in the middle of a POST).
 2. The page at `http://wordclock-xxxx.local/` loads on a phone and the face matches the LEDs.
-3. Brightness and time zone survive a power cycle.
-4. A Wi‑Fi change with a wrong password ends with the error on the page and the clock back on the old network within 75 s; with the right password the clock moves and keeps the new network after a power cycle.
+3. Brightness and time zone survive a power cycle: after it, the LEDs show the time in the stored zone, not only the status.
+4. A Wi‑Fi change with a wrong password ends with the error on the page and the clock back on the old network within 75 s, both for another network and for the network the clock is already on (after a power cycle it still joins); with the right password the clock moves and keeps the new network after a power cycle.
 5. Each test (LEDs, words, animation) runs and the time comes back; the page stays responsive during the hourly animation.
 6. Two hours of uptime with the page open: `uptime` keeps counting, no restart in the serial log.
 
