@@ -1,9 +1,12 @@
 // Stand-ins for the chip, used by the native tests and by the simulator.
 #pragma once
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "display.h"
+#include "settings.h"
 #include "tests.h"
 #include "words.h"
 
@@ -39,5 +42,24 @@ struct FakeGif : wc::GifSource {
     d.show();
     frames++;
     return holdMs;
+  }
+};
+
+struct MemoryStore : wc::Store {
+  std::map<std::string, std::string> values;
+  bool failWrites = false;
+  int writes = 0;
+
+  bool get(const char *key, std::string &value) override {
+    auto it = values.find(key);
+    if (it == values.end()) return false;
+    value = it->second;
+    return true;
+  }
+  bool put(const char *key, const std::string &value) override {
+    if (failWrites) return false;
+    values[key] = value;
+    writes++;
+    return true;
   }
 };
