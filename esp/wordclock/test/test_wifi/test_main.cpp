@@ -739,6 +739,27 @@ void test_forget_keeps_config_network_for_retries() {
   TEST_ASSERT_TRUE(r.wifi.status().connected);
 }
 
+void test_change_in_setup_tries_again_after_a_missed_attempt() {
+  Rig r;
+  noNetwork(r);
+  r.radio.apClients = 1;
+  r.radio.failJoins = 1;  // the radio does not retry by itself while the setup network is open
+  r.wifi.change("Cafe", "kawa12345", r.now);
+  r.settle();
+  TEST_ASSERT_EQUAL_STRING("connected", phase(r.wifi));
+  TEST_ASSERT_TRUE(r.radio.joins.size() >= 2);
+}
+
+void test_device_left_on_setup_network_does_not_block_retries_forever() {
+  Rig r;
+  lostItsNetwork(r);
+  r.radio.apClients = 1;  // a laptop that remembers the open network and stays on it
+  routerOn(r);
+  r.run(Wifi::SETUP_FORCED_RETRY_MS + Wifi::SETUP_TRY_MS, 1000);
+  TEST_ASSERT_TRUE(r.wifi.status().connected);
+  TEST_ASSERT_EQUAL_STRING("Home", r.radio.joins.back().c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_begin_joins_the_saved_network);
@@ -789,5 +810,7 @@ int main() {
   RUN_TEST(test_phone_connected_keeps_setup_open);
   RUN_TEST(test_forget_drops_saved_network_and_opens_setup);
   RUN_TEST(test_forget_keeps_config_network_for_retries);
+  RUN_TEST(test_change_in_setup_tries_again_after_a_missed_attempt);
+  RUN_TEST(test_device_left_on_setup_network_does_not_block_retries_forever);
   return UNITY_END();
 }

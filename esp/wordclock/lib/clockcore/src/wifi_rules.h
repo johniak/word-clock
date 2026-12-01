@@ -63,6 +63,8 @@ class Wifi {  // not thread-safe: App locks around it
   static constexpr uint32_t SETUP_RETRY_MS = 300000;  // while it is open, try the old network this often
   static constexpr uint32_t SETUP_TRY_MS = 30000;     // how long such a try may take
   static constexpr uint32_t SETUP_IDLE_MS = 60000;    // on a network and nobody on the setup one: close it
+  static constexpr uint32_t SETUP_FORCED_RETRY_MS = 1800000;  // even with a device on it: a laptop may never leave
+  static constexpr uint32_t SETUP_JOIN_AGAIN_MS = 10000;  // in setup a change tries again this often (no auto-reconnect)
   static constexpr uint32_t FINISH_DELAY_MS = 3000;   // lets the answer and the page's last screen get out
 
   Wifi(Radio &radio, Store &store, Settings &settings);
@@ -132,6 +134,9 @@ class Wifi {  // not thread-safe: App locks around it
   uint32_t quietSinceMs_ = 0;    // since when nobody has been on it and nothing tried (retries count from here)
   bool retrying_ = false;
   uint32_t retryStartMs_ = 0;
+  uint32_t lastRetryMs_ = 0;     // the last retry, or when it opened
+  int retryClients_ = 0;         // devices on it when the retry began; only a new one stops the retry
+  uint32_t attemptMs_ = 0;       // the last join of the change in progress
   bool finishWanted_ = false, forgetWanted_ = false;
   uint32_t finishAtMs_ = 0;
 

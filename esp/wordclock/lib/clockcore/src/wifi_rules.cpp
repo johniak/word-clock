@@ -63,7 +63,7 @@ void Wifi::openSetup(uint32_t nowMs) {
   if (!radio_.connected()) radio_.stopJoining();
   radio_.openAccessPoint(apSsid_);
   apOpen_ = true;
-  lastClientMs_ = quietSinceMs_ = nowMs;
+  lastClientMs_ = quietSinceMs_ = lastRetryMs_ = nowMs;
   retrying_ = finishWanted_ = false;
 }
 
@@ -106,7 +106,7 @@ void Wifi::setupStep(uint32_t nowMs) {
   if (retrying_) {
     if (joined()) {
       retrying_ = false;
-    } else if (clients > 0 || uint32_t(nowMs - retryStartMs_) >= SETUP_TRY_MS) {
+    } else if (clients > retryClients_ || uint32_t(nowMs - retryStartMs_) >= SETUP_TRY_MS) {
       radio_.stopJoining();  // a phone arrived, or the old network is still not there
       retrying_ = false;
       quietSinceMs_ = nowMs;
@@ -123,9 +123,13 @@ void Wifi::setupStep(uint32_t nowMs) {
     closeSetup(nowMs);
     return;
   }
-  if (!connected && !retrying_ && clients == 0 && !scanWanted_ && !scanRunning_ &&
-      uint32_t(nowMs - quietSinceMs_) >= SETUP_RETRY_MS) {
-    quietSinceMs_ = nowMs;
+  // With nobody on it, every few minutes. A device that stays on it (a laptop that remembers the open
+  // network) must not keep the clock off its router for good, so now and then also with one.
+  bool quietTurn = clients == 0 && uint32_t(nowMs - quietSinceMs_) >= SETUP_RETRY_MS;
+  bool forcedTurn = uint32_t(nowMs - lastRetryMs_) >= SETUP_FORCED_RETRY_MS;
+  if (!connected && !retrying_ && !scanWanted_ && !scanRunning_ && (quietTurn || forcedTurn)) {
+    quietSinceMs_ = lastRetryMs_ = nowMs;
+    retryClients_ = clients;
     std::string ssid, password;
     if (nextNetwork(ssid, password)) {
       join(ssid, password);
@@ -193,7 +197,7 @@ void Wifi::step(uint32_t nowMs) {
       if (elapsed >= CHANGE_START_MS && !scanRunning_) {
         join(newSsid_, newPassword_);
         stage_ = Stage::Trying;
-        stageStartMs_ = nowMs;
+        stageStartMs_ = attemptMs_ = nowMs;
       }
       break;
     case Stage::Trying:
@@ -222,6 +226,11 @@ void Wifi::step(uint32_t nowMs) {
           stage_ = Stage::GoingBack;
           stageStartMs_ = nowMs;
         }
+      } else if (apOpen_ && !radio_.connected() && uint32_t(nowMs - attemptMs_) >= SETUP_JOIN_AGAIN_MS) {
+        // The radio does not reconnect by itself while the setup network is open, and one missed
+        // handshake must not read as a wrong password
+        join(newSsid_, newPassword_);
+        attemptMs_ = nowMs;
       }
       break;
     case Stage::GoingBack:

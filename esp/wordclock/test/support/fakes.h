@@ -95,6 +95,7 @@ struct FakeRadio : wc::Radio {
     pendingOk_ = false;
     for (const auto &n : networks) pendingOk_ = pendingOk_ || (n.ssid == ssid && n.password == password);
     if (accepts) pendingOk_ = accepts(ssid, password);
+    if (failJoins > 0) failJoins--, pendingOk_ = false;
     readyAt_ = now + joinDelayMs;
   }
   bool connected() override {
@@ -121,6 +122,7 @@ struct FakeRadio : wc::Radio {
   std::string apSsid;
   int apClients = 0;  // devices on it, while it is open
   int stopJoins = 0;
+  int failJoins = 0;  // this many of the next joins fail whatever the password, as a missed handshake does
   void openAccessPoint(const std::string &name) override {
     apOpen = true;
     apSsid = name;
