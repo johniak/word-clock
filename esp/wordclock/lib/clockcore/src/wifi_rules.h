@@ -89,6 +89,9 @@ class Wifi {  // not thread-safe: App locks around it
   uint32_t stageStartMs_ = 0;
   std::string newSsid_, newPassword_;
   uint32_t addressesAtJoin_ = 0;
+  std::string triedSsid_, triedPassword_;      // what the last join() asked for
+  std::string workingSsid_, workingPassword_;  // the last network that gave the clock an address
+  bool workingNoted_ = false;
 
   std::string fallbackSsid_, fallbackPassword_;
   uint32_t lastOnlineOrTryMs_ = 0;  // when the clock was last on a network, or last tried to get on one

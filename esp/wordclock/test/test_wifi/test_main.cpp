@@ -467,6 +467,53 @@ void test_a_failed_change_is_followed_by_rejoins_of_the_old_network() {
   TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));  // the page still learns what happened to its change
 }
 
+void test_wrong_password_while_on_the_config_network_goes_back_to_it() {
+  Rig r;
+  r.settings.ssid = "Old";  // the saved network is gone; the clock runs on the one from config.h
+  r.settings.password = "oldpass12";
+  r.wifi.fallback("Home", "homepass1");
+  r.wifi.begin(r.now);
+  r.run(35000);
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+  r.wifi.change("Cafe", "wrong-password", r.now);
+  uint32_t took = r.settle();
+  r.run(200);
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));
+  TEST_ASSERT_UINT32_WITHIN(1700, 32500, took);  // straight back to the network that worked, not to the dead one
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+  TEST_ASSERT_EQUAL_STRING("(nothing)", r.stored().c_str());
+}
+
+void test_wrong_password_for_the_config_network_it_is_on() {
+  Rig r;
+  r.radio.lingerMs = 3000;
+  r.settings.ssid = "Old";
+  r.settings.password = "oldpass12";
+  r.wifi.fallback("Home", "homepass1");
+  r.wifi.begin(r.now);
+  r.run(35000);
+  r.wifi.change("Home", "wrong-password", r.now);
+  uint32_t took = r.settle();
+  r.run(200);
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));
+  TEST_ASSERT_UINT32_WITHIN(1700, 32500, took);
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+  TEST_ASSERT_EQUAL_STRING("(nothing)", r.stored().c_str());
+}
+
+void test_way_back_is_the_saved_network_when_none_has_worked_yet() {
+  Rig r;
+  r.radio.networks.erase(r.radio.networks.begin());  // "Home" is off at the start
+  r.wifi.begin(r.now);
+  r.run(5000);
+  r.radio.networks.push_back({"Home", "homepass1", -50, true});
+  r.wifi.change("Cafe", "wrong-password", r.now);
+  r.settle();
+  r.run(200);
+  TEST_ASSERT_EQUAL_STRING("failed", phase(r.wifi));
+  TEST_ASSERT_EQUAL_STRING("Home", r.wifi.status().ssid.c_str());
+}
+
 void test_works_across_millis_wrap() {
   Rig r(0xFFFFF000u);
   r.online();
@@ -515,6 +562,9 @@ int main() {
   RUN_TEST(test_a_dropped_link_tries_the_saved_network_before_the_one_from_config);
   RUN_TEST(test_config_holding_the_saved_network_is_not_a_second_network);
   RUN_TEST(test_a_failed_change_is_followed_by_rejoins_of_the_old_network);
+  RUN_TEST(test_wrong_password_while_on_the_config_network_goes_back_to_it);
+  RUN_TEST(test_wrong_password_for_the_config_network_it_is_on);
+  RUN_TEST(test_way_back_is_the_saved_network_when_none_has_worked_yet);
   RUN_TEST(test_works_across_millis_wrap);
   return UNITY_END();
 }

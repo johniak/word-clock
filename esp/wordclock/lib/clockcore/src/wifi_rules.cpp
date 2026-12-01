@@ -44,6 +44,9 @@ void Wifi::stayOnline(uint32_t nowMs) {
 
 void Wifi::join(const std::string &ssid, const std::string &password) {
   addressesAtJoin_ = radio_.addressCount();
+  triedSsid_ = ssid;
+  triedPassword_ = password;
+  workingNoted_ = false;
   radio_.join(ssid, password);
 }
 
@@ -75,6 +78,14 @@ void Wifi::step(uint32_t nowMs) {
     if (done != 0) finishScan(done > 0 ? std::move(found) : std::vector<Network>(), nowMs);
   }
 
+  // The way back after a failed change leads to the network that last worked. That is not always the
+  // saved one: the clock may be running on the network from config.h.
+  if (!workingNoted_ && joined()) {
+    workingSsid_ = triedSsid_;
+    workingPassword_ = triedPassword_;
+    workingNoted_ = true;
+  }
+
   uint32_t elapsed = nowMs - stageStartMs_;
   switch (stage_) {
     case Stage::None:
@@ -96,11 +107,15 @@ void Wifi::step(uint32_t nowMs) {
         state_ = {WifiPhase::Connected, newSsid_, radio_.ip()};
         stage_ = Stage::None;
       } else if (elapsed >= CONNECT_WAIT_MS) {
-        if (settings_.ssid.empty()) {
+        bool worked = !workingSsid_.empty();
+        if (!worked && settings_.ssid.empty()) {
           state_.phase = WifiPhase::Failed;
           stage_ = Stage::None;
         } else {
-          join(settings_.ssid, settings_.password);
+          // copies: join() writes triedSsid_, which these may be
+          std::string ssid = worked ? workingSsid_ : settings_.ssid;
+          std::string password = worked ? workingPassword_ : settings_.password;
+          join(ssid, password);
           stage_ = Stage::GoingBack;
           stageStartMs_ = nowMs;
         }
