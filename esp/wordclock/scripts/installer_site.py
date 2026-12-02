@@ -15,6 +15,7 @@ import sys
 
 CHIP_FAMILIES = {"esp32": "ESP32", "esp32s3": "ESP32-S3", "esp32c3": "ESP32-C3"}
 ENV_ORDER = ["esp32", "esp32s3", "esp32c3"]
+BOOT_FILES = ["bootloader", "partition table", "boot_app0"]  # without them an erased board doesn't start
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _repo = os.path.abspath(os.path.join(_here, "..", "..", ".."))
@@ -31,6 +32,13 @@ def build_site(metadata, version, commit, out, page_dir, web_dir):
     unknown = sorted(set(metadata) - set(CHIP_FAMILIES))
     if unknown:
         raise ValueError("installer_site.py does not know the chip family of %s" % ", ".join(unknown))
+    missing = [e for e in ENV_ORDER if e not in metadata]
+    if missing:
+        raise ValueError("installer_site.py: no build for %s; the page offers every chip" % ", ".join(missing))
+    for env in ENV_ORDER:
+        if len(metadata[env]["extra"]["flash_images"]) != len(BOOT_FILES):
+            raise ValueError("installer_site.py: %s should have %d files before the app (%s)"
+                             % (env, len(BOOT_FILES), ", ".join(BOOT_FILES)))
 
     os.makedirs(out, exist_ok=True)
     for name in os.listdir(page_dir):
@@ -39,7 +47,7 @@ def build_site(metadata, version, commit, out, page_dir, web_dir):
     _copy(os.path.join(web_dir, "app.css"), os.path.join(out, "app.css"))
 
     builds = []
-    for env in (e for e in ENV_ORDER if e in metadata):
+    for env in ENV_ORDER:
         data = metadata[env]
         images = [(i["offset"], i["path"]) for i in data["extra"]["flash_images"]]
         images.append((data["extra"]["application_offset"], os.path.splitext(data["prog_path"])[0] + ".bin"))

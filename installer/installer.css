@@ -11,6 +11,10 @@
 @media (hover: hover) and (pointer: fine) {
   .install .btn-lit:hover { background: #24252a; }
 }
+/* Until ESP Web Tools has loaded, every slot would show at once */
+esp-web-install-button:not(:defined) [slot="unsupported"],
+esp-web-install-button:not(:defined) [slot="not-allowed"] { display: none; }
+
 .hint { font-size: 0.875rem; color: var(--text-dim); }
 
 .notice {

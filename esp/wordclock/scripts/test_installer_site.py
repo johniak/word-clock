@@ -89,6 +89,16 @@ class BuildSiteTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build()
 
+    def test_missing_chip_is_refused(self):
+        del self.metadata["esp32c3"]
+        with self.assertRaises(ValueError):
+            self.build()
+
+    def test_chip_without_its_boot_files_is_refused(self):
+        self.metadata["esp32s3"]["extra"]["flash_images"] = []
+        with self.assertRaises(ValueError):
+            self.build()
+
     def test_missing_file_is_refused(self):
         os.remove(os.path.join(self.tmp, "build", "esp32c3", "firmware.bin"))
         with self.assertRaises(FileNotFoundError):

@@ -104,10 +104,17 @@
   }
 
   show();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) show(); });
   setTimeout(() => { show(); setInterval(show, 60000); }, 60000 - (Date.now() % 60000) + 50);
 
-  // Where the browser can't install, the notice says what to do and the hint would only repeat it
-  if (!("serial" in navigator) || !window.isSecureContext) document.getElementById("hint").hidden = true;
+  // Where the browser can't install, the notice says what to do and the hint would only repeat it.
+  // Chrome on Android has navigator.serial, but only for Bluetooth, so the install button would find no board.
+  const phone = /Android/i.test(navigator.userAgent) || (navigator.userAgentData && navigator.userAgentData.mobile);
+  if (phone) {
+    document.querySelector("esp-web-install-button").hidden = true;
+    document.getElementById("on-phone").hidden = false;
+  }
+  if (phone || !("serial" in navigator) || !window.isSecureContext) document.getElementById("hint").hidden = true;
 
   // The build this page installs, from the manifest
   fetch("manifest.json").then((r) => r.json()).then((m) => {

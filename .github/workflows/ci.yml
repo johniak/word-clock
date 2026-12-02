@@ -38,15 +38,17 @@ jobs:
       - name: Clock logic on the computer
         working-directory: esp/wordclock
         run: pio test -e native
+      # Where each chip's files go in flash, from PlatformIO itself. Asked before the build: the build writes
+      # include/web_assets.h, and the next pio command then sees a changed project and clears .pio/build.
+      - name: Flash layout of every chip
+        working-directory: esp/wordclock
+        run: pio project metadata -e esp32 -e esp32s3 -e esp32c3 --json-output-path "$RUNNER_TEMP/metadata.json"
       - name: Firmware for every chip (without config.h)
         working-directory: esp/wordclock
         run: pio run -e esp32 -e esp32s3 -e esp32c3
-      # Right after the chip builds: the simulator build below makes PlatformIO clear .pio/build
       - name: Installer site (the page, each chip's files and the manifest)
         working-directory: esp/wordclock
-        run: |
-          pio project metadata -e esp32 -e esp32s3 -e esp32c3 --json-output-path "$RUNNER_TEMP/metadata.json"
-          python3 scripts/installer_site.py "$RUNNER_TEMP/metadata.json" "$GITHUB_WORKSPACE/_site"
+        run: python3 scripts/installer_site.py "$RUNNER_TEMP/metadata.json" "$GITHUB_WORKSPACE/_site"
       - name: Simulator
         working-directory: esp/wordclock
         run: pio run -e sim
