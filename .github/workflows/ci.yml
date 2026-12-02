@@ -41,6 +41,12 @@ jobs:
       - name: Firmware for every chip (without config.h)
         working-directory: esp/wordclock
         run: pio run -e esp32 -e esp32s3 -e esp32c3
+      # Right after the chip builds: the simulator build below makes PlatformIO clear .pio/build
+      - name: Installer site (the page, each chip's files and the manifest)
+        working-directory: esp/wordclock
+        run: |
+          pio project metadata -e esp32 -e esp32s3 -e esp32c3 --json-output-path "$RUNNER_TEMP/metadata.json"
+          python3 scripts/installer_site.py "$RUNNER_TEMP/metadata.json" "$GITHUB_WORKSPACE/_site"
       - name: Simulator
         working-directory: esp/wordclock
         run: pio run -e sim
@@ -62,11 +68,6 @@ jobs:
           python3 tools/api_contract_test.py http://127.0.0.1:8082 --write
       - name: Requests that arrive in pieces
         run: python3 -m unittest esp/wordclock/scripts/test_sim.py
-      - name: Installer site (the page, each chip's files and the manifest)
-        working-directory: esp/wordclock
-        run: |
-          pio project metadata -e esp32 -e esp32s3 -e esp32c3 --json-output-path "$RUNNER_TEMP/metadata.json"
-          python3 scripts/installer_site.py "$RUNNER_TEMP/metadata.json" "$GITHUB_WORKSPACE/_site"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
