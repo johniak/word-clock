@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151618">
+<meta name="description" content="Put the Word Clock software on an ESP32 from your browser.">
+<title>Word Clock installer</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="installer.css">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+</head>
+<body>
+
+<main class="layout">
+  <section class="face" aria-label="Clock face">
+    <div class="plate">
+      <div class="grid" id="grid" role="img" aria-label=""></div>
+    </div>
+    <p class="readout" id="readout"></p>
+  </section>
+
+  <div class="panel">
+    <header class="intro">
+      <h1>Word Clock</h1>
+      <p>Put the clock's software on its ESP32 straight from this page. Nothing to install on your computer.</p>
+    </header>
+
+    <div class="install">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate" class="btn btn-lit">Install on the clock</button>
+        <div slot="unsupported" class="notice">
+          <strong>Open this page on a computer, in Chrome or Edge.</strong>
+          This browser can't talk to a board over USB.
+        </div>
+        <div slot="not-allowed" class="notice">
+          <strong>Open this page over https.</strong>
+          The browser only lets a secure page talk to a board over USB.
+        </div>
+      </esp-web-install-button>
+      <div class="notice" id="on-phone" hidden>
+        <strong>Open this page on a computer, in Chrome or Edge.</strong>
+        A phone can't install the clock's software over its USB port.
+      </div>
+      <p class="hint" id="hint">Chrome or Edge on a computer, with the board plugged in by USB.</p>
+    </div>
+
+    <ol class="steps">
+      <li>
+        <h2>Plug the board into this computer</h2>
+        <p>Use a USB cable that carries data. Some cables only charge, and then the board doesn't show up.</p>
+      </li>
+      <li>
+        <h2>Press Install and pick the board</h2>
+        <p>The page finds the chip by itself: ESP32, ESP32‑S3 or ESP32‑C3. For a new clock choose to erase it. To update a clock you already set up, keep its data: it keeps its Wi‑Fi and settings.</p>
+      </li>
+      <li>
+        <h2>Set it up from your phone</h2>
+        <p>When it's done, join the Wi‑Fi network <b>WordClock‑XXXX</b> on your phone. The clock's page opens by itself; pick your home network there.</p>
+      </li>
+    </ol>
+
+    <details class="trouble">
+      <summary>The board isn't found, or the install won't start</summary>
+      <p>No board in the list: try another cable or port, and install the USB driver for your board's chip (most often CP210x or CH340).</p>
+      <p>The install stops at “Connecting”: hold the <kbd>BOOT</kbd> button, press and let go of <kbd>EN</kbd> (or <kbd>RST</kbd>), let go of <kbd>BOOT</kbd> and try again.</p>
+    </details>
+
+    <footer class="build">
+      <p>Test build <span id="build">from the develop branch</span>. It hasn't been tried on a real clock yet, and the ESP32‑S3 and ESP32‑C3 builds have never run on a board.</p>
+      <p class="links"><a href="https://github.com/johniak/word-clock/blob/main/docs/device_build.md">Build your own clock</a> <a href="https://github.com/johniak/word-clock">Source on GitHub</a></p>
+    </footer>
+  </div>
+</main>
+
+<script src="installer.js"></script>
+</body>
+</html>

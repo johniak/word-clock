@@ -33,12 +33,22 @@ jobs:
       - run: pip install platformio==6.1.18
       - name: Page embedding script
         run: python3 -m unittest esp/wordclock/scripts/test_embed_web.py
+      - name: Installer site builder
+        run: python3 -m unittest esp/wordclock/scripts/test_installer_site.py
       - name: Clock logic on the computer
         working-directory: esp/wordclock
         run: pio test -e native
+      # Where each chip's files go in flash, from PlatformIO itself. Asked before the build: the build writes
+      # include/web_assets.h, and the next pio command then sees a changed project and clears .pio/build.
+      - name: Flash layout of every chip
+        working-directory: esp/wordclock
+        run: pio project metadata -e esp32 -e esp32s3 -e esp32c3 --json-output-path "$RUNNER_TEMP/metadata.json"
       - name: Firmware for every chip (without config.h)
         working-directory: esp/wordclock
         run: pio run -e esp32 -e esp32s3 -e esp32c3
+      - name: Installer site (the page, each chip's files and the manifest)
+        working-directory: esp/wordclock
+        run: python3 scripts/installer_site.py "$RUNNER_TEMP/metadata.json" "$GITHUB_WORKSPACE/_site"
       - name: Simulator
         working-directory: esp/wordclock
         run: pio run -e sim
@@ -60,3 +70,26 @@ jobs:
           python3 tools/api_contract_test.py http://127.0.0.1:8082 --write
       - name: Requests that arrive in pieces
         run: python3 -m unittest esp/wordclock/scripts/test_sim.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # The installer page at https://johniak.github.io/word-clock/, from develop for now (moves to main at the
+  # first release). Only after every test above has passed.
+  pages:
+    name: Publish the installer page
+    needs: [pi, esp32]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

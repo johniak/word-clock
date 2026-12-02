@@ -1,0 +1,65 @@
+/* The installer page. The face, type, colours and buttons come from the clock's own page (app.css). */
+
+.panel { gap: 28px; align-content: start; }
+
+.intro { display: grid; gap: 10px; }
+.intro h1 { font-size: 2rem; letter-spacing: 0.02em; }
+.intro p { color: var(--text-dim); max-width: 34em; }
+
+.install { display: grid; gap: 10px; justify-items: start; }
+.install .btn-lit { font-size: 1.0625rem; padding: 14px 26px; min-height: 52px; }
+@media (hover: hover) and (pointer: fine) {
+  .install .btn-lit:hover { background: #24252a; }
+}
+/* Until ESP Web Tools has loaded, every slot would show at once */
+esp-web-install-button:not(:defined) [slot="unsupported"],
+esp-web-install-button:not(:defined) [slot="not-allowed"] { display: none; }
+
+.hint { font-size: 0.875rem; color: var(--text-dim); }
+
+.notice {
+  display: grid;
+  gap: 4px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  color: var(--text-dim);
+  box-shadow: inset 0 1px 2px var(--groove-dark), 0 1px 0 var(--groove-light);
+}
+.notice strong { color: var(--text); font-weight: 600; }
+
+/* The steps are a sequence: numbered like engraved marks */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; counter-reset: step; }
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 4px;
+}
+.steps li::before {
+  content: counter(step);
+  grid-row: span 2;
+  width: 2.25rem; height: 2.25rem;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font: 600 0.95rem var(--font-face);
+  color: var(--text);
+  box-shadow: inset 0 1px 2px var(--groove-dark), 0 1px 0 var(--groove-light);
+}
+.steps h2 { padding-top: 0.45rem; }
+.steps p { color: var(--text-dim); font-size: 0.9375rem; }
+.steps b { color: var(--text); font-weight: 600; white-space: nowrap; }
+
+.trouble { color: var(--text-dim); font-size: 0.9375rem; }
+.trouble summary { cursor: pointer; color: var(--text); padding: 6px 0; }
+.trouble p { margin-top: 8px; }
+
+.build {
+  display: grid;
+  gap: 8px;
+  padding-top: 20px;
+  font-size: 0.8125rem;
+  color: var(--text-dim);
+  box-shadow: inset 0 1px 0 var(--groove-dark), inset 0 2px 0 var(--groove-light);
+}
+.links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
