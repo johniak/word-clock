@@ -1,5 +1,13 @@
 # ESP32 Installation Instructions
 
+## Install from the browser
+
+The quickest way: open **[johniak.github.io/word-clock](https://johniak.github.io/word-clock/)** in Chrome or Edge on a computer, plug the board in with a USB cable and press **Install on the clock**. The page finds the chip (ESP32, ESP32‑S3 or ESP32‑C3) by itself. Then join the clock's own network from your phone (see *The clock's own network* below).
+
+The page installs a test build from the `develop` branch for now: it has not been tried on a real clock yet. It is rebuilt after every change that passes the tests.
+
+## Build it yourself
+
 You need Visual Studio Code with [PlatformIO](https://platformio.org/) installed (or the `pio` command line tool) to build the code and upload it to the ESP32.
 
 > This version of the firmware, the first with the web page, passes its tests on a computer but has not been confirmed on a real clock yet.
